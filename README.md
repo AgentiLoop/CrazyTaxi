@@ -1,5 +1,7 @@
 # CrazyTaxi
 
+🤖 **Made with [AgentiLoop Agent!](https://github.com/AgentiLoop/Agent)**, the autonomous AI agent for your Mac · 🌐 [agentiloop.ai](https://agentiloop.ai) · ▶️ **Play:** [ct.gokart.games](https://ct.gokart.games)
+
 A three.js reconstruction of the Sega Dreamcast *Crazy Taxi* (USA, MK-51035),
 built from data extracted from the user's own disc. No game assets are in this
 repository.
