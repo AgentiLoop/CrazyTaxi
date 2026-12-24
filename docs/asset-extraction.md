@@ -5,6 +5,13 @@ extractor uses only Python's standard library. It reads the raw high-density
 MODE1/2352 track; `tools/extract_chd.py` (below) recovers that track from the
 `.chd`, and `tar` from the `.7z`.
 
+These tools were built and verified against
+[crazy-taxi-decomp](https://github.com/consolesplayingconsoles/crazy-taxi-decomp)
+by Francesc Montserrat, called "the decomp" below. Its `tools/gdi_read.py`,
+`textures.decode`, `model_map` and `models.txt` are the references the checks
+compare against, and the USA addresses given here are paired with its European
+(EU) ones.
+
 ## Reproduce with the supplied USA archive
 
 Run from the repository root (macOS `tar` was verified against this archive):

@@ -176,3 +176,13 @@ bonuses' display (Crazy Through etc. are counted: `car.tricks`), turn signals,
 HUD sprites, Crazy Box.
 
 Asset extraction is documented in [docs/asset-extraction.md](docs/asset-extraction.md).
+
+## Credits
+
+"The decomp" throughout this repository is
+[crazy-taxi-decomp](https://github.com/consolesplayingconsoles/crazy-taxi-decomp)
+by Francesc Montserrat ([@fmontserrat](https://github.com/fmontserrat)), a complete
+decompilation of the Dreamcast game. This project depends on it: the collision
+lookups are ported from it, the recorded frames are checked against its SH-4
+simulator, and the extraction tools were built and verified against its tools,
+tables and documentation. Thank you.
