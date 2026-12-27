@@ -162,6 +162,27 @@ async function main() {
     body.add(o);
   }
   cabModel.add(body);
+  // Its 33 parts, each with a texture of its own, become a few that share one (src/static-batch.js), those that the cab's
+  // shadow falls on (src/cab-shadow.js) apart from the others; and so does each wheel.
+  const cabBatches = [];
+  if (params.get('batch') !== '0') {
+    const small = { cell: Infinity, atlasSize: 1024 }, parts = [...body.children];
+    for (const isDark of [true, false]) {
+      const some = parts.filter((o) => (o.userData.shadowed !== 0) === isDark);
+      if (!some.length) continue;
+      const batch = batchStatic(body, some, renderer, small);
+      if (!isDark) batch.userData.shadowed = 0;
+      cabBatches.push(batch);
+    }
+    for (const { mesh, pivot } of wheels) {
+      if (!mesh.children.length) continue;
+      mesh.removeFromParent();
+      mesh.updateMatrixWorld(true);
+      cabBatches.push(batchStatic(mesh, [...mesh.children], renderer, { ...small, atlasSize: 512 }));
+      pivot.add(mesh);
+    }
+    for (const batch of cabBatches) packBatched(batch, [cabGltf], renderer);
+  }
   // The cab's +z is its front: rotate it by the heading directly.
   const cab = new THREE.Group();
   cab.add(cabModel);

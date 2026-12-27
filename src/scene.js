@@ -135,7 +135,7 @@ const PACK_CAP = HIRES || 512;
 const models = [];              // every loaded glTF, so H can swap the pack in later
 const originals = new Map();    // texture -> its sampling, put back when H turns the pack off
 const gameImages = new Map();   // THREE.Source -> the game's image it held before the pack's
-let batchedPack = null;         // the batched world's pack (packBatched): { batched, renderer, keyed, atlases, shown }
+const batchedPacks = [];        // what is batched, with its pack (packBatched): { batched, renderer, keyed, atlases, shown }
 
 /** The game's image of a texture source (the pack's may be in it). */
 function gameImage(source) {
@@ -153,10 +153,10 @@ export function setHires(on) {
   }
   if (HIRES) {
     for (const gltf of models) useTexturePack(gltf);
-    if (batchedPack) showBatchedPack();
+    batchedPacks.forEach(showBatchedPack);
     return;
   }
-  if (batchedPack && batchedPack.shown) { swapAtlases(batchedPack.batched, batchedPack.batched.batch.atlases); batchedPack.shown = false; }
+  for (const p of batchedPacks) if (p.shown) { swapAtlases(p.batched, p.batched.batch.atlases); p.shown = false; }
   for (const [source, data] of gameImages) source.data = data;
   for (const [texture, o] of originals) {
     texture.dispose();
@@ -481,15 +481,15 @@ export function packBatched(batched, gltfs, renderer) {
   const deps = gltfs.map((g) => [g.parser.json, g.parser.getDependencies('texture')]);   // now: the glTFs may be let go next
   const keyed = packManifest().then((entries) => Promise.all(deps.map(([json, textures]) => textures.then((ts) => packEntriesOf(json, ts, entries)))))
     .then((lists) => new Map(lists.flat().map(([texture, t]) => [texture.source, [texture, t]])));
-  batchedPack = { batched, renderer, keyed, atlases: null, shown: false };
-  if (HIRES) showBatchedPack();
+  const pack = { batched, renderer, keyed, atlases: null, shown: false };
+  batchedPacks.push(pack);
+  if (HIRES) showBatchedPack(pack);
 }
 
 // A 64 x 64 game texture at 4 x 4 is the pack at 256 (its 512 would be a 16384 atlas: 1 GB).
 const BATCH_SCALE = 4;
 
-function showBatchedPack() {
-  const p = batchedPack;
+function showBatchedPack(p) {
   if (!p.atlases) {
     const { batch } = p.batched;
     const scale = Math.min(BATCH_SCALE, p.renderer.capabilities.maxTextureSize / batch.atlasSize, Math.max(1, 2 ** Math.floor(Math.log2(PACK_CAP / 128))));
@@ -502,7 +502,7 @@ function showBatchedPack() {
   }
   p.atlases.then((atlases) => {
     if (!atlases) { p.atlases = null; return; }   // turned off before they were begun: next time
-    if (HIRES && batchedPack === p && !p.shown) { swapAtlases(p.batched, atlases); p.shown = true; }
+    if (HIRES && !p.shown) { swapAtlases(p.batched, atlases); p.shown = true; }
   });
 }
 
