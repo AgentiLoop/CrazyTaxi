@@ -138,6 +138,8 @@ export class Minimap {
     this.ctx = this.canvas.getContext('2d');
     this.roads = document.createElement('canvas');
     this.side = 0;
+    this.height = 0;
+    addEventListener('resize', () => { this.height = 0; });
   }
 
   /** The shortest way along the roads from the cab to the destination, as graph points. */
@@ -178,7 +180,9 @@ export class Minimap {
    * @param target the destination's centre [x, y, z], or null
    */
   update(pos, heading, target) {
-    const side = Math.round(this.canvas.clientHeight * Math.min(devicePixelRatio, 2));
+    // Asked for only when it may be another: the browser has to lay the page out to say it.
+    if (!this.height) this.height = this.canvas.clientHeight;
+    const side = Math.round(this.height * Math.min(devicePixelRatio, 2));
     if (!side) return;
     if (side !== this.side) {
       this.canvas.width = this.canvas.height = side;
