@@ -18,6 +18,7 @@
 // after fogging would stay a grey box on the fogged road).
 import * as THREE from 'three';
 import { loadGltf, makeUnlit, toUnlit, blendPass } from './scene.js';
+import { holdStill } from './still.js';
 
 const LAMP = /^lamp_([ab])_(near|far)_(\d)_/;
 // Shadow volumes farther than this from the camera are hidden: past it the depth
@@ -156,6 +157,7 @@ export class TrafficView {
       if (m) { (lampSets[m[2]][m[3]] ||= []).push(o); o.visible = false; }
     }
     root.traverse((o) => { if (o.isMesh && model.variants.has(o.name)) painted.push(o); });
+    holdStill(root, new Set([root, body, ...wheels]));
     this.group.add(root);
     return { type, root, body, near, far, lamps, wheels, painted, shadows, lampSets, wheelAngle: 0, colour: null, model };
   }
@@ -229,7 +231,7 @@ export class TrafficView {
         // A paint with see-through texels draws twice (src/scene.js makeUnlit).
         const pass = blendPass(mat);
         let b = mesh.children.find((o) => o.name === `${mesh.name}#blend`);
-        if (pass && !b) { b = new THREE.Mesh(mesh.geometry, pass); b.name = `${mesh.name}#blend`; mesh.add(b); }
+        if (pass && !b) { b = new THREE.Mesh(mesh.geometry, pass); b.name = `${mesh.name}#blend`; b.matrixAutoUpdate = false; mesh.add(b); }
         if (b) { b.visible = !!pass; if (pass) b.material = pass; }
       }
     }

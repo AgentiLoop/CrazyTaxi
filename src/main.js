@@ -6,6 +6,7 @@
 // Assets come from local-assets/ (written by tools/extract_all.py; never bundled).
 import * as THREE from 'three';
 import { KIND_NAMES } from './collision.js';
+import { skipHidden, holdStill } from './still.js';
 import { DreamcastCar, STEP, WHEEL_RADIUS, CRAZY_BOX, carFiles, courseModeOf } from './dc-car.js';
 import { Input, padBits } from './input.js';
 import { CITIES } from './start.js';
@@ -62,6 +63,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, context: con
 const taa = params.get('taa') === '1' ? createTAA(renderer) : null;   // the far edges' crawl (src/taa.js), opt-in ?taa=1: it shimmers the riders at speed; MSAA by default
 
 const scene = new THREE.Scene();
+skipHidden(scene);   // the cars and people that wait for their turn cost nothing (src/still.js)
 const SKY = 0x7fb2e5;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 1200, 9000);   // nearer than 5000: helps hide the traffic's 1800 draw edge
@@ -204,7 +206,9 @@ async function main() {
     if (spidey) q.set('driver', spidey); else q.delete('driver');
     history.replaceState(null, '', `?${q}`);
   });
+  if (batched) holdStill(batched);
   const cabShadow = new CabShadow(scene, cabGltf, car, cabModel);   // PutMVObj: the cab's shadow volume
+  holdStill(cab, new Set([cab, body, ...wheels.flatMap((w) => [w.pivot, w.mesh])]));
   const input = new Input();
   const traffic = new TrafficView(scene, ASSETS, vehicleManifest);
   const navArrow = new NavArrow(scene, ASSETS);   // the game's arrow model, in front of the camera, to the destination

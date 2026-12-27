@@ -51,6 +51,8 @@ const collect = new THREE.MeshBasicMaterial({
   stencilZPass: THREE.IncrementStencilOp,
 });
 const darken = shadowDarken({ side: THREE.DoubleSide, stencilFuncMask: 0x7E });
+// three.js draws both sides of what is transparent one after the other. Here nothing depends on which comes first.
+for (const m of [flip, collect, darken]) m.forceSinglePass = true;
 
 /** One piece's volume this frame, in the body's frame: [x, y, z, ...] triangles (see the header). */
 export function pieceVolume(piece, light, out) {
@@ -121,6 +123,7 @@ export class CabShadow {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.renderOrder = order;
         mesh.frustumCulled = false;
+        mesh.matrixAutoUpdate = false;
         this.group.add(mesh);
       }
       this.pieces.push({ piece, geometry, buffer });
