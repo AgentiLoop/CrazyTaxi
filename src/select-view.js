@@ -12,7 +12,7 @@
 // V motions are (VSklPlay): the clip's key f mod (frames - 1) at 30 keys a second.
 import * as THREE from 'three';
 import { loadGltf, makeUnlit } from './scene.js';
-import { spideySkin } from './spidey.js';
+import { spideySkin, SPIDEY_CAB } from './spidey.js';
 import { spmanSkin } from './spman.js';
 
 const KEYS_PER_SECOND = 30;
@@ -27,14 +27,17 @@ export class SelectView {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera();
     this.camera.matrixAutoUpdate = false;
+    this.characters = [];              // the select's drivers, by cab (characters/manifest.json select_screen)
     this.clips = null;                 // motion address -> { clip, frames }
     this.figures = new Map();          // character (or 'spidey:' / 'spman:' character) -> { group, mixer, actions } (null while loading)
+    this.loading = new Map();          // the same keys -> Promise, done when the figure is there
     this.spidey = '';                  // the mod: the figure drawn as 'spidey' (src/spidey.js) or 'spman' (src/spman.js; the select's Axel is its own character)
     this.ready = Promise.all([
       fetch(`${assets}characters/manifest.json`).then((r) => r.json()),
       loadGltf(`${assets}characters/motions.glb`),
     ]).then(([manifest, gltf]) => {
       const byName = new Map(gltf.animations.map((c) => [c.name, c]));
+      this.characters = (manifest.select_screen || []).map((s) => s.character);
       this.clips = new Map();
       for (const m of manifest.motions) {
         const clip = byName.get(m.name);
@@ -48,18 +51,48 @@ export class SelectView {
     this.spidey = driver;
   }
 
-  figure(character) {
-    const spidey = this.spidey, key = spidey ? `${spidey}:${character}` : character;
+  /**
+   * Every figure the select can show, before it is asked for: its drivers, then Axel as Spidey
+   * and as SPMAN. One after the other, so the title goes on meanwhile; isOver() ends it.
+   */
+  async preload(isOver = () => false) {
+    await this.ready;
+    const axel = this.characters[SPIDEY_CAB];
+    const all = this.characters.map((c) => [c, '']);
+    if (axel !== undefined) all.push([axel, 'spidey'], [axel, 'spman']);
+    for (const [character, driver] of all) {
+      if (isOver()) return;
+      this.figure(character, driver);
+      await this.loading.get(driver ? `${driver}:${character}` : character);
+    }
+  }
+
+  /** Draws a figure once where nobody sees it: its shaders are compiled and its textures on the GPU when it is shown. */
+  warm(group) {
+    const shown = [...this.figures.values()].filter((f) => f && f.group.visible);
+    for (const f of shown) f.group.visible = false;
+    const culled = [];
+    group.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    group.visible = true;
+    this.renderer.render(this.scene, this.camera);
+    group.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+    for (const f of shown) f.group.visible = true;
+  }
+
+  figure(character, spidey = this.spidey) {
+    const key = spidey ? `${spidey}:${character}` : character;
     if (!this.figures.has(key)) {
       this.figures.set(key, null);
-      loadGltf(`${this.assets}characters/characters/char_${character.toString(16).padStart(2, '0')}.glb`).then(async (g) => {
+      this.loading.set(key, loadGltf(`${this.assets}characters/characters/char_${character.toString(16).padStart(2, '0')}.glb`).then(async (g) => {
         const body = spidey === 'spman' ? await spmanSkin(makeUnlit(g.scene), this.assets) : spidey ? spideySkin(makeUnlit(g.scene)) : makeUnlit(g.scene);
         const group = new THREE.Group();
         group.matrixAutoUpdate = false;
         group.add(body);
         this.scene.add(group);
+        this.warm(group);
         this.figures.set(key, { group, mixer: new THREE.AnimationMixer(body), actions: new Map() });
-      });
+      }).catch((e) => console.warn(`driver ${key}: ${e.message}`)));
     }
     return this.figures.get(key);
   }

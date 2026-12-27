@@ -75,6 +75,11 @@ async function runMenu(box, cab, spidey = '') {
   addEventListener('resize', resize);
   resize();
   status.style.display = 'none';
+  // While the title and the menu are up: the driver select's figures, Spidey and SPMAN too, and their head shots.
+  let isOver = false;
+  select.preload(() => isOver)
+    .then(async () => { for (const driver of ['spidey', 'spman']) if (!isOver) await view.loadShot(driver); })
+    .catch((e) => console.warn(`driver select: ${e.message}`));
 
   let held = 0;
   const down = (e) => { if (KEYS[e.code]) { e.preventDefault(); held |= KEYS[e.code]; } };
@@ -101,6 +106,7 @@ async function runMenu(box, cab, spidey = '') {
         if (menu.update(menu.screen === 'title' && pad & PAD.A ? pad | PAD.START : pad)) continue;
         const city = menu.result && CITIES[menu.result.mode];
         if (city) {
+          isOver = true;
           removeEventListener('resize', resize);
           removeEventListener('keydown', down);
           removeEventListener('keydown', toggleSpidey);

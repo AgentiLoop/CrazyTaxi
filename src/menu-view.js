@@ -349,12 +349,19 @@ export class MenuView {
   /** The mod: Spidey's or SPMAN's head shot in place of Axel's while he is in ('spidey' / 'spman', src/spidey.js), rendered the first time. */
   setSpidey(driver) {
     this.spidey = driver;
-    this.shots ??= new Map();   // driver -> head shots (null while rendering)
-    if (driver && !this.shots.has(driver)) {
-      this.shots.set(driver, null);
-      spideyHeadShot(this.assets, driver).then((shot) => { this.shots.set(driver, shot); }, (e) => console.warn(`${driver} head shot:`, e));
-    }
+    if (driver) this.loadShot(driver);
     this.spideyShot = driver ? this.shots.get(driver) : null;
+  }
+
+  /** Renders his head shots, once; the menu asks for both ahead of time (src/boot.js). Resolves when they are there. */
+  loadShot(driver) {
+    this.shots ??= new Map();     // driver -> head shots (null while rendering)
+    this.shooting ??= new Map();  // driver -> Promise
+    if (!this.shots.has(driver)) {
+      this.shots.set(driver, null);
+      this.shooting.set(driver, spideyHeadShot(this.assets, driver).then((shot) => { this.shots.set(driver, shot); }, (e) => console.warn(`${driver} head shot:`, e)));
+    }
+    return this.shooting.get(driver);
   }
 
   image(n) {
