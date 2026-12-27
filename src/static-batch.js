@@ -23,6 +23,8 @@ import * as THREE from 'three';
 export const ATLAS_SIZE = 2048;
 export const PAD = 1;
 export const CELL = 4000;
+// What is solid can go together three by three: 40 draws are left of 140, and it does not matter which comes first.
+const SOLID_CELLS = 3;
 
 /** 0 repeat, 1 clamp, 2 mirror (what the shader applies inside a tile). */
 export function wrapCode(mode) {
@@ -272,7 +274,7 @@ export function planBatches(roots, { cell = CELL, atlasSize = ATLAS_SIZE } = {})
     const m = o.material;
     const t = m.map && tileOf.get(m.map.source);
     const textured = !!t;
-    const key = `${textured ? t.atlas : 'plain'}|${drawKey(m)}|${o.renderOrder}|${cellOf(o, cell)}`;
+    const key = `${textured ? t.atlas : 'plain'}|${drawKey(m)}|${o.renderOrder}|${cellOf(o, m.transparent ? cell : cell * SOLID_CELLS)}`;
     let group = groups.get(key);
     if (!group) groups.set(key, group = { key, atlas: textured ? t.atlas : -1, textured, sample: m, renderOrder: o.renderOrder, parts: [] });
     group.parts.push({ mesh: o, tile: t || null });
