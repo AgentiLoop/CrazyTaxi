@@ -353,7 +353,7 @@ void main() {
     blending: THREE.NoBlending, depthTest: false, depthWrite: false,
   }));
 _decode.frustumCulled = false;
-const _decodeCamera = new THREE.Camera();
+const _decodeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
 /** `src` drawn into a new w x h render target (dispose it after use). */
 function decoded(renderer, src, w, h, nearest) {

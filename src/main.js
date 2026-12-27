@@ -53,7 +53,12 @@ const canvas = document.getElementById('view');
 // stencil: the shadow volumes. logarithmicDepthBuffer: the PowerVR sorts by a float 1/w, so the
 // models lay opaque panels (windows, signs) ~0.01 over their walls; a 24-bit z (near 3) loses
 // that gap past a few hundred units and they flicker, a log depth keeps it out to the far plane
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, stencil: true, logarithmicDepthBuffer: true });
+// - but it is written by the pixel shader, so the GPU draws what is hidden too (half its time on an
+// M4). Where the canvas has a float z and it can run from 1 (near) to 0 (far), that is the PowerVR's
+// own 1/w and keeps the gap for nothing; browsers with 24-bit canvases go on with the log depth
+const context = canvas.getContext('webgl2', { alpha: true, depth: true, stencil: true, antialias: true });
+const floatDepth = !!context && !!context.getExtension('EXT_clip_control') && context.getParameter(context.DEPTH_BITS) >= 32;
+const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, context: context || undefined, stencil: true, reversedDepthBuffer: floatDepth, logarithmicDepthBuffer: !floatDepth });
 const taa = params.get('taa') === '1' ? createTAA(renderer) : null;   // the far edges' crawl (src/taa.js), opt-in ?taa=1: it shimmers the riders at speed; MSAA by default
 
 const scene = new THREE.Scene();

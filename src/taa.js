@@ -130,7 +130,8 @@ void main() {
   vec3 boxLo = min(max(lo, mean - sigma), here), boxHi = max(min(hi, mean + sigma), here);
   // The pixel's point in view space (w: its distance along the view axis; the sky: the far plane).
   float d = texelFetch(depth, p, 0).r;
-  float w = logDepth > 0.5 ? exp2(d * log2(far + 1.0)) - 1.0 : near * far / (far - d * (far - near));
+  float w = logDepth > 0.5 ? exp2(d * log2(far + 1.0)) - 1.0 :
+    near * far / (logDepth < -0.5 ? near + d * (far - near) : far - d * (far - near));   // -1: 1 near, 0 far
   vec2 ndc = (gl_FragCoord.xy / size) * 2.0 - 1.0;
   vec4 view = vec4((ndc + jittered.zw) * w / jittered.xy, -w, 1.0);
   vec4 nowClip = unjittered * view, wasClip = viewToPrevClip * view;
@@ -186,7 +187,7 @@ export class TAA {
     this.copy = copyMaterial();
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.resolve);
     this.quad.frustumCulled = false;
-    this.quadCamera = new THREE.Camera();
+    this.quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.frame = 0;
     this.spread = JITTER_SPREAD;
     this.valid = false;
@@ -269,7 +270,7 @@ export class TAA {
     u.viewToPrevClip.value.multiplyMatrices(this.prevViewProjection, camera.matrixWorld);
     u.near.value = camera.near;
     u.far.value = camera.far;
-    u.logDepth.value = r.capabilities.logarithmicDepthBuffer ? 1 : 0;
+    u.logDepth.value = r.capabilities.logarithmicDepthBuffer ? 1 : r.capabilities.reversedDepthBuffer ? -1 : 0;
     u.historyValid.value = this.valid ? 1 : 0;
     this.quad.material = this.resolve;
     r.setRenderTarget(write);
