@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { KIND_NAMES } from './collision.js';
 import { skipHidden, holdStill } from './still.js';
+import { DrawList } from './draw-list.js';
 import { DreamcastCar, STEP, WHEEL_RADIUS, CRAZY_BOX, carFiles, courseModeOf } from './dc-car.js';
 import { Input, padBits } from './input.js';
 import { CITIES } from './start.js';
@@ -62,6 +63,7 @@ const floatDepth = !!context && !!context.getExtension('EXT_clip_control') && co
 const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, context: context || undefined, stencil: true, reversedDepthBuffer: floatDepth, logarithmicDepthBuffer: !floatDepth });
 const taa = params.get('taa') === '1' ? createTAA(renderer) : null;   // the far edges' crawl (src/taa.js), opt-in ?taa=1: it shimmers the riders at speed; MSAA by default
 
+const drawList = new DrawList(renderer);
 const scene = new THREE.Scene();
 skipHidden(scene);   // the cars and people that wait for their turn cost nothing (src/still.js)
 const SKY = 0x7fb2e5;
@@ -393,7 +395,7 @@ async function main() {
     const dest = gs.aboard && rider && rider.phase === 2 ? stops[rider.stop].centre : null;
     navArrow.update(camera, d.pos, dest && (!CRAZY || car.navDrawn) ? dest : null);
     if (minimap) minimap.update(d.pos, d.heading, dest);
-    if (taa) taa.render(scene, camera); else renderer.render(scene, camera);
+    if (taa) taa.render(scene, camera); else drawList.render(scene, camera);
     if (boxView) {
       // The game's 640 x 480 screen is the 4:3 middle of the window (the vertical view is the game's).
       const h = Math.round(innerHeight * Math.min(devicePixelRatio, 2)), w = Math.round(h * 4 / 3);
@@ -416,7 +418,7 @@ async function main() {
   // For tests and probes.
   window.__game = {
     car, scene, camera, gameCamera, renderer, cityName, wheelRadius: WHEEL_RADIUS, stops,
-    people, traffic, cabShadow, navArrow, marks, restart, audio, boxObjects, batched, taa,
+    people, traffic, cabShadow, navArrow, marks, restart, audio, boxObjects, batched, taa, drawList,
   };
 }
 

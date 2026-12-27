@@ -426,6 +426,7 @@ export async function scaledAtlases(renderer, batch, scale, imageOf) {
 }
 
 const _frustum = new THREE.Frustum(), _seen = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+let seenIn = -1;     // the picture _frustum is of
 
 /**
  * Cells drawn alike, as one mesh. three.js makes everything ready for it once; the cells in view are then ranges of one
@@ -453,7 +454,10 @@ export function cellsMesh(cells, material) {
   mesh.frustumCulled = false;
   const runs = [];     // start, count, start, count ...
   mesh.onBeforeRender = (renderer, scene, camera) => {
-    _frustum.setFromProjectionMatrix(_seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    if (seenIn !== renderer.info.render.frame) {
+      seenIn = renderer.info.render.frame;
+      _frustum.setFromProjectionMatrix(_seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    }
     runs.length = 0;
     for (const { start, count, sphere } of ranges) {
       if (!_frustum.intersectsSphere(_sphere.copy(sphere).applyMatrix4(mesh.matrixWorld))) continue;
