@@ -32,6 +32,8 @@ export class DrawList {
     this.programs = new Map();      // three.js's program -> what is known of it
     this.materials = new WeakMap();
     this.geometries = new WeakMap();
+    this.still = new WeakMap();
+    this.planes = new Float64Array(24);
     this.items = [];                // used again for every picture
     this.opaque = [];
     this.seeThrough = [];
@@ -83,13 +85,40 @@ export class DrawList {
       else if (o.isLine || o.isPoints || o.isSprite) return false;
     }
     const { children } = o;
+    if (o.isStill) return this.gatherStill(o, layers, group);
     for (let i = 0, l = children.length; i < l; i++) if (!this.gather(children[i], layers, group)) return false;
     return true;
   }
 
-  add(o, group) {
-    const { geometry, material } = o, still = isStill(o.matrixWorld.elements);
-    if (o.frustumCulled) {
+  /** The same for what never moves (still.js holdForGood): where its meshes are is noted once, as numbers in a row. */
+  gatherStill(root, layers, group) {
+    let places = this.still.get(root);
+    if (!places) {
+      const { children } = root;
+      if (!children.every((o) => o.isMesh && !o.children.length && o.visible && isStill(o.matrixWorld.elements))) { root.isStill = false; return this.gather(root, layers, group); }
+      places = new Float64Array(children.length * 4);
+      children.forEach((o, i) => {
+        const { geometry } = o;
+        if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+        const { center, radius } = geometry.boundingSphere;
+        places.set([center.x, center.y, center.z, o.frustumCulled ? radius : Infinity], i * 4);
+      });
+      this.still.set(root, places);
+    }
+    const { planes } = _frustum, { children } = root, p = this.planes;
+    for (let i = 0; i < 6; i++) { const { normal, constant } = planes[i]; p[i * 4] = normal.x; p[i * 4 + 1] = normal.y; p[i * 4 + 2] = normal.z; p[i * 4 + 3] = constant; }
+    for (let i = 0, l = children.length; i < l; i++) {
+      const x = places[i * 4], y = places[i * 4 + 1], z = places[i * 4 + 2], less = -places[i * 4 + 3];
+      let k = 0;
+      while (k < 24 && p[k] * x + p[k + 1] * y + p[k + 2] * z + p[k + 3] >= less) k += 4;
+      if (k === 24 && children[i].layers.test(layers) && !this.add(children[i], group, true)) return false;
+    }
+    return true;
+  }
+
+  add(o, group, isInView = false) {
+    const { geometry, material } = o, still = isInView || isStill(o.matrixWorld.elements);
+    if (o.frustumCulled && !isInView) {
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
       let sphere = geometry.boundingSphere;
       if (!still) sphere = _sphere.copy(sphere).applyMatrix4(o.matrixWorld);

@@ -472,8 +472,9 @@ export function cellsMesh(cells, material) {
       _frustum.setFromProjectionMatrix(_seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     }
     runs.length = 0;
+    const e = mesh.matrixWorld.elements, isPlaced = e[0] !== 1 || e[5] !== 1 || e[10] !== 1 || e[12] !== 0 || e[13] !== 0 || e[14] !== 0;     // the city is not
     for (const { start, count, sphere } of ranges) {
-      if (!_frustum.intersectsSphere(_sphere.copy(sphere).applyMatrix4(mesh.matrixWorld))) continue;
+      if (!_frustum.intersectsSphere(isPlaced ? _sphere.copy(sphere).applyMatrix4(mesh.matrixWorld) : sphere)) continue;
       const n = runs.length;
       if (n && runs[n - 2] + runs[n - 1] === start) runs[n - 1] += count; else runs.push(start, count);
     }

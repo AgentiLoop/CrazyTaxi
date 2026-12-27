@@ -6,7 +6,7 @@
 // Assets come from local-assets/ (written by tools/extract_all.py; never bundled).
 import * as THREE from 'three';
 import { KIND_NAMES } from './collision.js';
-import { skipHidden, holdStill } from './still.js';
+import { skipHidden, holdStill, holdForGood } from './still.js';
 import { DrawList } from './draw-list.js';
 import { DreamcastCar, STEP, WHEEL_RADIUS, CRAZY_BOX, carFiles, courseModeOf } from './dc-car.js';
 import { Input, padBits } from './input.js';
@@ -229,7 +229,7 @@ async function main() {
     if (spidey) q.set('driver', spidey); else q.delete('driver');
     history.replaceState(null, '', `?${q}`);
   });
-  if (batched) holdStill(batched);
+  if (batched) holdForGood(batched);
   const cabShadow = new CabShadow(scene, cabGltf, car, cabModel);   // PutMVObj: the cab's shadow volume
   holdStill(cab, new Set([cab, body, ...wheels.flatMap((w) => [w.pivot, w.mesh])]));
   const input = new Input();

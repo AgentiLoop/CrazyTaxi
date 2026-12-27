@@ -8,6 +8,7 @@ const { updateMatrixWorld } = THREE.Object3D.prototype;
 function update(o, force) {
   // Shown again, it has to be told what moved meanwhile.
   if (!o.visible) { if (force) o.matrixWorldNeedsUpdate = true; return; }
+  if (o.isStill && !force && !o.matrixWorldNeedsUpdate) return;
   if (o.updateMatrixWorld !== updateMatrixWorld) { o.updateMatrixWorld(force); return; }   // skinned meshes, SPMAN's rig
   if (o.matrixAutoUpdate) o.updateMatrix();
   if (o.matrixWorldNeedsUpdate || force) {
@@ -28,6 +29,13 @@ export function skipHidden(scene) {
     if (this.matrixWorldNeedsUpdate || force) { this.matrixWorld.copy(this.matrix); this.matrixWorldNeedsUpdate = false; force = true; }
     for (const c of this.children) update(c, force);
   };
+}
+
+/** Nothing under `root` ever moves, comes or goes: it is not looked through again. */
+export function holdForGood(root) {
+  holdStill(root);
+  root.updateMatrixWorld(true);
+  root.isStill = true;
 }
 
 /** The objects under `root`, with it, keep the place in their parents that they have now; but `moving` ones do not. */

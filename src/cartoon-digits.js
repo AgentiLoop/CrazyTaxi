@@ -133,6 +133,16 @@ export class CartoonDigits {
     return el;
   }
 
+  /** One digit becomes another in its place. False: one of the two is none. */
+  change(el, ch) {
+    const n = ch.charCodeAt(0) - 48, before = el.dataset.ch.charCodeAt(0) - 48;
+    if (!this.boxes || !(n >= 0 && n <= 9 && before >= 0 && before <= 9)) return false;
+    el.style.width = `${(this.boxes[n].w / this.height).toFixed(3)}em`;
+    el.firstChild.setAttribute('href', `#cd-${n}`);
+    el.dataset.ch = ch;
+    return true;
+  }
+
   /** `count` tapered ticks with round ends, in 1/100 em: the digits' outline, a stepped drop shadow. */
   tick(count) {
     const sw = this.height ? 200 * STROKE / this.height : 8;   // full stroke; half shows outside the fill
@@ -160,7 +170,7 @@ export class CartoonDigits {
     const kids = el.children;
     for (let i = 0; i < text.length; i++) {
       if (i < kids.length) {
-        if (kids[i].dataset.ch !== text[i]) kids[i].replaceWith(this.glyph(text[i]));
+        if (kids[i].dataset.ch !== text[i] && !this.change(kids[i], text[i])) kids[i].replaceWith(this.glyph(text[i]));
       } else {
         el.append(this.glyph(text[i]));
       }

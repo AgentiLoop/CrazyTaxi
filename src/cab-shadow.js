@@ -160,6 +160,8 @@ export class CabShadow {
     // The light in the body's frame: the rotation's transpose (0x0C077990) times the light.
     const l = this.local.copy(this.light).applyMatrix4(r.transpose());
     const light = [l.x, l.y, l.z];
+    if (this.from && light.every((v, i) => v === this.from[i])) return;
+    this.from = light;
     const position = this.volume.attributes.position;
     let end = 0;
     for (const p of this.pieces) end = pieceVolume(p, light, position.array, end);

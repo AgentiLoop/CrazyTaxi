@@ -182,11 +182,19 @@ export class Minimap {
     if (!side) return;
     if (side !== this.side) {
       this.canvas.width = this.canvas.height = side;
+      this.above = null;
       this.drawRoads(side);
     }
     const { scale, ox, oz } = this.view, g = this.ctx;
-    g.clearRect(0, 0, side, side);
-    g.drawImage(this.roads, 0, 0);
+    // The roads again where something was above them: without a route that is only the cab.
+    const cx = ox + pos.x * scale, cy = oz + pos.z * scale, r = side / 28, reach = Math.ceil(r * 1.5) + 2;
+    const own = target ? null : [Math.max(0, Math.floor(cx) - reach), Math.max(0, Math.floor(cy) - reach), Math.min(side, Math.ceil(cx) + reach), Math.min(side, Math.ceil(cy) + reach)];
+    const [left, top, right, bottom] = this.above || [0, 0, side, side], w = right - left, h = bottom - top;
+    this.above = own;
+    if (w > 0 && h > 0) {
+      g.clearRect(left, top, w, h);
+      g.drawImage(this.roads, left, top, w, h, left, top, w, h);
+    }
     if (target) {
       // The shortest route there along the roads, from the cab through the road points.
       g.strokeStyle = '#30e030';
@@ -207,7 +215,6 @@ export class Minimap {
       g.fill(); g.stroke();
     }
     // The cab: forward is (sin h, cos h) in x / z, which is the map's x / down.
-    const cx = ox + pos.x * scale, cy = oz + pos.z * scale, r = side / 28;
     g.save();
     g.translate(cx, cy);
     g.rotate(-heading);
