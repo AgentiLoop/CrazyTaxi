@@ -59,7 +59,7 @@ test('planBatches: one group per (atlas, way of drawing, cell); textures packed 
   const blended = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
   const plain = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
   const root = new THREE.Group();
-  root.add(quad(opaque), quad(opaqueToo), quad(sameTexture), quad(masked), quad(blended), quad(plain), quad(opaque, { x: 13000 }));   // solid ones share three cells by three
+  root.add(quad(opaque), quad(opaqueToo), quad(sameTexture), quad(masked), quad(blended), quad(plain), quad(opaque, { x: 9000 }));
   const hidden = quad(opaque); hidden.visible = false; root.add(hidden);
   const { tiles, groups, atlasCount } = planBatches([root], { cell: 4000 });
   assert.equal(tiles.length, 2, 'two sources');

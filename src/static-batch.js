@@ -23,8 +23,6 @@ import * as THREE from 'three';
 export const ATLAS_SIZE = 2048;
 export const PAD = 1;
 export const CELL = 4000;
-// What is solid can go together three by three: 40 draws are left of 140, and it does not matter which comes first.
-const SOLID_CELLS = 3;
 
 /** 0 repeat, 1 clamp, 2 mirror (what the shader applies inside a tile). */
 export function wrapCode(mode) {
@@ -274,7 +272,7 @@ export function planBatches(roots, { cell = CELL, atlasSize = ATLAS_SIZE } = {})
     const m = o.material;
     const t = m.map && tileOf.get(m.map.source);
     const textured = !!t;
-    const key = `${textured ? t.atlas : 'plain'}|${drawKey(m)}|${o.renderOrder}|${cellOf(o, m.transparent ? cell : cell * SOLID_CELLS)}`;
+    const key = `${textured ? t.atlas : 'plain'}|${drawKey(m)}|${o.renderOrder}|${cellOf(o, cell)}`;
     let group = groups.get(key);
     if (!group) groups.set(key, group = { key, atlas: textured ? t.atlas : -1, textured, sample: m, renderOrder: o.renderOrder, parts: [] });
     group.parts.push({ mesh: o, tile: t || null });
@@ -427,6 +425,50 @@ export async function scaledAtlases(renderer, batch, scale, imageOf) {
   return atlases;
 }
 
+const _frustum = new THREE.Frustum(), _seen = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+
+/**
+ * Cells drawn alike, as one mesh. three.js makes everything ready for it once; the cells in view are then ranges of one
+ * index, neighbours in it together, and all but the first are asked of WebGL here. Only for what is solid: it does not
+ * matter which cell comes first.
+ */
+export function cellsMesh(cells, material) {
+  const geometry = new THREE.BufferGeometry(), ranges = [];
+  let vertexCount = 0, indexCount = 0;
+  for (const g of cells) {
+    ranges.push({ start: indexCount, count: g.index.count, first: vertexCount, sphere: g.boundingSphere });
+    vertexCount += g.attributes.position.count;
+    indexCount += g.index.count;
+  }
+  for (const [name, a] of Object.entries(cells[0].attributes)) {
+    const array = new a.array.constructor(vertexCount * a.itemSize);
+    cells.forEach((g, i) => array.set(g.attributes[name].array, ranges[i].first * a.itemSize));
+    geometry.setAttribute(name, new THREE.BufferAttribute(array, a.itemSize, a.normalized));
+  }
+  const index = new Uint32Array(indexCount);
+  cells.forEach((g, i) => { const { start, first } = ranges[i], from = g.index.array; for (let k = 0; k < from.length; k++) index[start + k] = from[k] + first; });
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  const runs = [];     // start, count, start, count ...
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    _frustum.setFromProjectionMatrix(_seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    runs.length = 0;
+    for (const { start, count, sphere } of ranges) {
+      if (!_frustum.intersectsSphere(_sphere.copy(sphere).applyMatrix4(mesh.matrixWorld))) continue;
+      const n = runs.length;
+      if (n && runs[n - 2] + runs[n - 1] === start) runs[n - 1] += count; else runs.push(start, count);
+    }
+    geometry.setDrawRange(runs[0] || 0, runs[1] || 0);
+  };
+  mesh.onAfterRender = (renderer) => {
+    const gl = renderer.getContext();
+    for (let i = 2; i < runs.length; i += 2) gl.drawElements(gl.TRIANGLES, runs[i + 1], gl.UNSIGNED_INT, runs[i] * 4);
+  };
+  return mesh;
+}
+
 /** Draw a batched world (batchStatic's group) from `atlases` (its own, or scaledAtlases'). */
 export function swapAtlases(batched, atlases) {
   const { materials } = batched.batch;
@@ -452,16 +494,40 @@ export function batchStatic(scene, roots, renderer, options = {}) {
   const sources = new Map();
   for (const o of meshes) if (o.material.map) sources.set(o.material.map.source, o.material.map);
   const atlases = buildAtlases(renderer, tiles, sources, atlasCount, atlasSize);
-  const materials = new Map();
+  const materials = new Map(), solid = new Map();   // solid: material and order -> its cells' geometries
   const out = new THREE.Group();
   out.name = 'static';
   for (const g of groups) {
     const mk = `${g.atlas}|${drawKey(g.sample)}`;
     let material = materials.get(mk);
     if (!material) materials.set(mk, material = atlasMaterial(g.sample, g.atlas >= 0 ? atlases[g.atlas] : null));
-    const mesh = new THREE.Mesh(mergeParts(g.parts, g.textured), material);
-    mesh.name = `static ${g.key}`;
-    mesh.renderOrder = g.renderOrder;
+    const geometry = mergeParts(g.parts, g.textured);
+    if (!g.sample.transparent) {
+      const rk = `${mk}|${g.renderOrder}`;
+      if (!solid.has(rk)) solid.set(rk, { material, renderOrder: g.renderOrder, cells: [] });
+      solid.get(rk).cells.push(geometry);
+      continue;
+    }
+    // Both sides of what is see-through: three.js draws the back and then the front, and for that changes the material twice
+    // for every mesh in every picture, and makes out its program again each time. As two materials nothing changes.
+    const sides = g.sample.side === THREE.DoubleSide && !material.forceSinglePass ? [THREE.BackSide, THREE.FrontSide] : [null];
+    for (const side of sides) {
+      let own = material;
+      if (side !== null) {
+        const sample = Object.create(g.sample, { side: { value: side } }), sk = `${g.atlas}|${drawKey(sample)}`;
+        own = materials.get(sk);
+        if (!own) materials.set(sk, own = atlasMaterial(sample, g.atlas >= 0 ? atlases[g.atlas] : null));
+      }
+      const mesh = new THREE.Mesh(geometry, own);     // at the same distance the one made first is drawn first
+      mesh.name = `static ${g.key}`;
+      mesh.renderOrder = g.renderOrder;
+      out.add(mesh);
+    }
+  }
+  for (const [key, { material, renderOrder, cells }] of solid) {
+    const mesh = cellsMesh(cells, material);
+    mesh.name = `static ${key}`;
+    mesh.renderOrder = renderOrder;
     out.add(mesh);
   }
   for (const o of meshes) {
