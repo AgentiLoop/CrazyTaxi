@@ -118,13 +118,25 @@ const ATLAS_MAP = /* glsl */`
       else t.x = clamp(vWrap.x < 1.5 ? s.x : 1.0 - abs(fract(s.x * 0.5) * 2.0 - 1.0), inset.x, 1.0 - inset.x);
       if (vWrap.y < 0.5) t.y = fract(s.y);
       else t.y = clamp(vWrap.y < 1.5 ? s.y : 1.0 - abs(fract(s.y * 0.5) * 2.0 - 1.0), inset.y, 1.0 - inset.y);
+#ifdef ATLAS_MIPMAPS
       sampledDiffuseColor += textureGrad(map, (vTile.xy + t * vTile.zw) / atlasSize, ddx, ddy);
+#else
+      sampledDiffuseColor += textureLod(map, (vTile.xy + t * vTile.zw) / atlasSize, 0.0);   // there is only that level
+#endif
     }
   }
   sampledDiffuseColor /= float(nx * ny);
   diffuseColor *= sampledDiffuseColor;
 #endif
 `;
+
+/** Only an atlas with mipmaps needs its shader to work out which level a pixel wants. */
+function setLevels(material, atlas) {
+  const defines = atlas.minFilter === THREE.LinearMipmapLinearFilter ? { ATLAS_MIPMAPS: '' } : undefined;
+  if (!defines === !material.defines) return;
+  material.defines = defines;
+  material.needsUpdate = true;
+}
 
 /**
  * A MeshBasicMaterial drawing one atlas the way `sample` (a batched material) draws. Its
@@ -146,6 +158,7 @@ export function atlasMaterial(sample, atlas) {
   if (atlas) {
     const layout = atlas.userData.layoutSize || atlas.image.width;
     m.userData.atlasScale = { value: atlas.image.width / layout };
+    setLevels(m, atlas);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.atlasSize = { value: new THREE.Vector2(layout, layout) };
       shader.uniforms.atlasScale = m.userData.atlasScale;
@@ -480,6 +493,7 @@ export function swapAtlases(batched, atlases) {
     if (index < 0) continue;
     const atlas = atlases[index];
     material.map = atlas;
+    setLevels(material, atlas);
     material.userData.atlasScale.value = atlas.image.width / (atlas.userData.layoutSize || atlas.image.width);
     batched.userData.atlasScale = material.userData.atlasScale.value;   // the probe reads it
   }
