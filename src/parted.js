@@ -1,6 +1,7 @@
 // A model of parts that move against each other (a person's 16 bones) as one mesh: its parts' textures share one atlas
 // (src/static-batch.js), every corner carries the number of its part, and the graphics processor puts it where that part
-// is. A person was up to 25 meshes, each with a material of its own, and each was placed, looked at, sorted and drawn.
+// is. A person was up to 25 meshes and a car some 8, each with a material of its own, and each was placed, looked at,
+// sorted and drawn.
 import * as THREE from 'three';
 import { ATLAS_VERTEX, ATLAS_FRAGMENT, ATLAS_MAP, packTiles, mergeParts, drawKey, setLevels, decalProject, newAtlas, copyAnyTile } from './static-batch.js';
 
@@ -26,15 +27,15 @@ ${ATLAS_MAP}
 #endif
 `;
 
-/** A material that draws like `sample`, from `atlas`, with each corner placed by its part's matrix in `places` (PARTS x 16 numbers). */
-function partedMaterial(sample, atlas, places) {
+/** A material that draws like `sample`, from `atlas`, with each corner placed by its part's matrix in `places` (PARTS x 16 numbers); `shade` changes its shader further, under the name `shadeKey`. */
+function partedMaterial(sample, atlas, places, { shade, shadeKey } = {}) {
   const m = new THREE.MeshBasicMaterial({
     map: atlas, vertexColors: true, color: 0xffffff,
     alphaTest: sample.alphaTest, alphaToCoverage: sample.alphaToCoverage, side: sample.side, transparent: sample.transparent, opacity: 1,
     depthWrite: sample.depthWrite, depthTest: sample.depthTest, blending: sample.blending,
     polygonOffset: sample.polygonOffset, polygonOffsetFactor: sample.polygonOffsetFactor, polygonOffsetUnits: sample.polygonOffsetUnits,
   });
-  const decal = sample.userData.decal === true, layer = sample.userData.pull || 1, { layoutSize } = atlas.userData;
+  const decal = !shade && sample.userData.decal === true, layer = sample.userData.pull || 1, { layoutSize } = atlas.userData;
   m.userData.atlasScale = { value: atlas.image.width / layoutSize };
   setLevels(m, atlas);
   m.onBeforeCompile = (shader) => {
@@ -46,20 +47,18 @@ function partedMaterial(sample, atlas, places) {
       .replace('#include <begin_vertex>', 'vec3 transformed = (parts[int(part)] * vec4(position, 1.0)).xyz;');
     if (decal) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', decalProject(layer));
     shader.fragmentShader = ATLAS_FRAGMENT + shader.fragmentShader.replace('#include <map_fragment>', PART_MAP);
+    if (shade) shade(shader);
   };
-  m.customProgramCacheKey = () => (decal ? `parted-decal${layer}` : 'parted');
+  m.customProgramCacheKey = () => (shade ? `parted-${shadeKey}` : decal ? `parted-decal${layer}` : 'parted');
   return m;
 }
 
 const pause = () => new Promise((resolve) => setTimeout(resolve));
 
-/**
- * The meshes of a model as few: `parts` is [{ mesh, part }], each mesh placed by its matrixWorld in its part. Resolves to
- * { batch, groups: [{ geometry, sample, renderOrder, part }] } (part: the only one of a see-through mesh, or -1); batch is what swapAtlases and scaledAtlases (the texture pack) want.
- */
-export async function mergeParted(renderer, parts) {
+/** One atlas of the textures of `materials`: what swapAtlases and scaledAtlases (the texture pack) want of a batched world. */
+export async function partedAtlas(renderer, materials) {
   const sources = new Map();
-  for (const { mesh } of parts) { const { map } = mesh.material; if (map) sources.set(map.source, map); }
+  for (const { map } of materials) if (map) sources.set(map.source, map);
   const wanted = [...sources].map(([id, map]) => ({ id, width: map.image.width, height: map.image.height }));
   let atlasSize = 64, tiles = null;
   while (!tiles) {
@@ -74,7 +73,16 @@ export async function mergeParted(renderer, parts) {
     if (i && i % TILES_AT_ONCE === 0) await pause();
     copyAnyTile(renderer, sources.get(tiles[i].id), atlas, tiles[i], 1, true);
   }
-  const tileOf = new Map(tiles.map((t) => [t.id, t])), byKey = new Map();
+  return { tiles, sources, atlasCount: 1, atlasSize, atlases: [atlas], drawn: [atlas], materials: [] };
+}
+
+/**
+ * The meshes of a model as few: `parts` is [{ mesh, part, isMirrored }], each mesh placed by its matrixWorld in its part;
+ * a mirrored part's matrix turns its faces round. The result's groups are [{ geometry, sample, renderOrder, part }] (part:
+ * the only one of a see-through mesh, or -1).
+ */
+export function mergeParted(batch, parts) {
+  const tileOf = new Map(batch.tiles.map((t) => [t.id, t])), byKey = new Map();
   for (const one of parts) {
     const { material: sample, renderOrder } = one.mesh;
     // Of what is see-through it matters which comes first: each stays by itself, and is sorted by where it is.
@@ -84,22 +92,28 @@ export async function mergeParted(renderer, parts) {
   }
   const groups = [...byKey.values()].map(({ sample, renderOrder, list }) => {
     const geometry = mergeParts(list, true), part = new Uint8Array(geometry.attributes.position.count);
-    let at = 0;
-    for (const { mesh, part: number } of list) { const n = mesh.geometry.attributes.position.count; part.fill(number, at, at += n); }
+    const index = geometry.index.array;
+    let at = 0, first = 0;
+    for (const { mesh: { geometry: g }, part: number, isMirrored } of list) {
+      const n = g.attributes.position.count, count = g.index ? g.index.count : n;
+      part.fill(number, at, at += n);
+      if (isMirrored) for (let i = first; i < first + count; i += 3) { const k = index[i]; index[i] = index[i + 1]; index[i + 1] = k; }
+      first += count;
+    }
     geometry.setAttribute('part', new THREE.BufferAttribute(part, 1));
     return { geometry, sample, renderOrder, part: sample.transparent ? list[0].part : -1 };
   });
-  return { groups, userData: {}, batch: { tiles, sources, atlasCount: 1, atlasSize, atlases: [atlas], drawn: [atlas], materials: [] } };
+  return { groups, batch, userData: {} };
 }
 
 /**
  * One more of a merged model, which reaches as far as `reach` from its first part: { meshes, places, update }. Where its
  * parts are goes into `places`, column by column; then update() says so to the meshes' spheres.
  */
-export function partedMeshes(merged, reach) {
+export function partedMeshes(merged, reach, look) {
   const { groups, batch } = merged, places = new Float32Array(PARTS * 16), whole = new THREE.Sphere(new THREE.Vector3(), reach), single = [];
   const meshes = groups.map(({ geometry, sample, renderOrder, part }) => {
-    const material = partedMaterial(sample, batch.drawn[0], places);
+    const material = partedMaterial(sample, batch.drawn[0], places, look);
     batch.materials.push([0, material]);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = renderOrder;

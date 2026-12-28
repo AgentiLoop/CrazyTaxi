@@ -233,7 +233,7 @@ async function main() {
   const cabShadow = new CabShadow(scene, cabGltf, car, cabModel);   // PutMVObj: the cab's shadow volume
   holdStill(cab, new Set([cab, body, ...wheels.flatMap((w) => [w.pivot, w.mesh])]));
   const input = new Input();
-  const traffic = new TrafficView(scene, ASSETS, vehicleManifest);
+  const traffic = new TrafficView(scene, ASSETS, vehicleManifest, people.renderer);
   const navArrow = new NavArrow(scene, ASSETS);   // the game's arrow model, in front of the camera, to the destination
   const marks = new KyakuMarks(scene, ASSETS);    // the pick-up circles, the dollar markers, the destination's wall
   const boxObjects = CRAZY ? new BoxObjects(scene, ASSETS, COURSE_MODE) : null;   // the Crazy Box games' own models (the balloons)

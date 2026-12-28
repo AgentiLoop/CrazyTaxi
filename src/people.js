@@ -19,7 +19,7 @@
 // (The pick-up circle, the dollar marker and the destination: src/kyaku-marks.js.)
 import * as THREE from 'three';
 import { loadGltf, makeUnlit, packBatched, releaseGltf } from './scene.js';
-import { mergeParted, partedMeshes } from './parted.js';
+import { partedAtlas, mergeParted, partedMeshes } from './parted.js';
 import { spideySkin, SPIDEY_CHARACTER } from './spidey.js';
 import { spmanSkin } from './spman.js';
 
@@ -150,7 +150,7 @@ async function mergeFigure(renderer, model) {
   };
   walk(model, -1, 0);
   if (!isPlain || !parts.length) return null;
-  return { merged: await mergeParted(renderer, parts), reach };
+  return { merged: mergeParted(await partedAtlas(renderer, parts.map((p) => p.mesh.material)), parts), reach };
 }
 
 const bonesOf = (root) => {
