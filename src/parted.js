@@ -3,7 +3,7 @@
 // is. A person was up to 25 meshes and a car some 8, each with a material of its own, and each was placed, looked at,
 // sorted and drawn.
 import * as THREE from 'three';
-import { ATLAS_VERTEX, ATLAS_FRAGMENT, ATLAS_MAP, packTiles, mergeParts, drawKey, setLevels, decalProject, newAtlas, copyAnyTile } from './static-batch.js';
+import { ATLAS_VERTEX, ATLAS_FRAGMENT, ATLAS_MAP, packTiles, mergeParts, drawKey, setLevels, decalProject, isNeverSeen, newAtlas, copyAnyTile } from './static-batch.js';
 
 export const PARTS = 16;
 const TILES_AT_ONCE = 3;    // copied before the game's next picture may come between
@@ -85,6 +85,7 @@ export function mergeParted(batch, parts) {
   const tileOf = new Map(batch.tiles.map((t) => [t.id, t])), byKey = new Map();
   for (const one of parts) {
     const { material: sample, renderOrder } = one.mesh;
+    if (isNeverSeen(sample)) continue;
     // Of what is see-through it matters which comes first: each stays by itself, and is sorted by where it is.
     const key = sample.transparent ? one.mesh : `${drawKey(sample)}|${sample.userData.decal ? sample.userData.pull || 1 : 0}|${renderOrder}`;
     if (!byKey.has(key)) byKey.set(key, { sample, renderOrder, list: [] });

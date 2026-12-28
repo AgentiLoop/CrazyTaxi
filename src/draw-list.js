@@ -129,7 +129,7 @@ export class DrawList {
     if (!material.visible) return true;
     const m = this.materials.get(material);
     if (!m || m.version !== material.version || m.map !== (material.map || null) || (m.map && m.mapVersion !== m.map.version)) return false;
-    const known = this.geometries.get(geometry), arrays = known && known.arrays.get(m.program.id);
+    const known = this.geometries.get(geometry.arraysOf || geometry), arrays = known && known.arrays.get(m.program.id);
     if (!arrays || known.index !== geometry.index) return false;
     let item = this.items[this.count];
     if (!item) item = this.items[this.count] = { o: null, geometry: null, material: null, m: null, known: null, arrays: null, group: 0, order: 0, id: 0, z: 0, still: false };
@@ -159,7 +159,7 @@ export class DrawList {
     _view.set(camera.matrixWorldInverse.elements);
     this.arrays = null;
     this.state = 0;
-    this.program = this.map = null;
+    this.program = this.map = this.last = null;
     if (this.opaque.length > 1) this.opaque.sort(opaqueOrder);
     if (this.seeThrough.length > 1) this.seeThrough.sort(seeThroughOrder);
     for (const item of this.opaque) this.drawItem(item, scene, camera, 0);
@@ -179,6 +179,16 @@ export class DrawList {
     const start = Math.max(0, range.start), count = Math.min(all, range.start + range.count) - start;
     if (count <= 0) return;
     if (known.moving) this.sendMoving(known.moving);
+    // As the one before, but for the range: the city's cells.
+    if (item.still && this.last === m && this.arrays === item.arrays && !side && p.isStill && !p.normal && !p.model && known.index && !geometry.isInstancedBufferGeometry) {
+      gl.drawElements(gl.TRIANGLES, count, known.type, start * known.size);
+      const { render } = renderer.info;
+      render.calls++;
+      render.triangles += count / 3;
+      if (o.onAfterRender !== onAfterRender) o.onAfterRender(renderer, scene, camera, geometry, material, null);
+      return;
+    }
+    this.last = side ? null : m;
 
     if (this.program !== p) {
       this.program = p;
@@ -292,6 +302,7 @@ export class DrawList {
   }
 
   noteGeometry(geometry, program) {
+    geometry = geometry.arraysOf || geometry;      // meshes of the same arrays (static-batch.js sharedCells): what is known of one is known of all
     const { gl } = this;
     let known = this.geometries.get(geometry);
     if (!known || known.index !== geometry.index) {

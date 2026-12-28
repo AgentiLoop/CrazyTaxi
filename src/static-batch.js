@@ -69,6 +69,9 @@ function collect(roots) {
   return meshes;
 }
 
+/** Whether the alpha test throws every pixel away: the solid pass (scene.js makeUnlit) of what is see-through all over. */
+export const isNeverSeen = (m) => m.opacity < m.alphaTest;
+
 /** The way a material draws (everything but its texture and colour, which the batch carries itself). */
 export function drawKey(m) {
   return [m.alphaTest, m.side, m.transparent ? 1 : 0, m.opacity, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.blending, m.polygonOffset ? m.polygonOffsetFactor : 0].join('|');
@@ -283,6 +286,7 @@ export function planBatches(roots, { cell = CELL, atlasSize = ATLAS_SIZE } = {})
   const groups = new Map();
   for (const o of meshes) {
     const m = o.material;
+    if (isNeverSeen(m)) continue;
     const t = m.map && tileOf.get(m.map.source);
     const textured = !!t;
     const key = `${textured ? t.atlas : 'plain'}|${drawKey(m)}|${o.renderOrder}|${cellOf(o, cell)}`;
@@ -438,15 +442,28 @@ export async function scaledAtlases(renderer, batch, scale, imageOf) {
   return atlases;
 }
 
+const hasBacks = (m) => m.transparent && m.side === THREE.DoubleSide;
+
+/**
+ * The way a batch of `sample`s is drawn: the opacity is in its corners' colours, and what is see-through from two sides has
+ * its back faces in its index (backsFirst), so neither asks for a material of its own. What is solid keeps its two sides:
+ * the city has solid faces in the very same place, and a corner's order decides by a rounding which of them is seen.
+ */
+const batchSample = (sample) => Object.create(sample, { side: { value: hasBacks(sample) ? THREE.FrontSide : sample.side }, opacity: { value: 1 } });
+
+/** The index with each triangle's back, seen from behind as a front, before all the fronts: the order three.js draws two sides in. */
+export function backsFirst(index) {
+  const n = index.length, out = new index.constructor(n * 2);
+  for (let i = 0; i < n; i += 3) { out[i] = index[i]; out[i + 1] = index[i + 2]; out[i + 2] = index[i + 1]; }
+  out.set(index, n);
+  return out;
+}
+
 const _frustum = new THREE.Frustum(), _seen = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 let seenIn = -1;     // the picture _frustum is of
 
-/**
- * Cells drawn alike, as one mesh. three.js makes everything ready for it once; the cells in view are then ranges of one
- * index, neighbours in it together, and all but the first are asked of WebGL here. Only for what is solid: it does not
- * matter which cell comes first.
- */
-export function cellsMesh(cells, material) {
+/** The cells' corners and indices in one row each: { geometry, ranges: where each cell's are }. */
+function joinCells(cells) {
   const geometry = new THREE.BufferGeometry(), ranges = [];
   let vertexCount = 0, indexCount = 0;
   for (const g of cells) {
@@ -462,6 +479,16 @@ export function cellsMesh(cells, material) {
   const index = new Uint32Array(indexCount);
   cells.forEach((g, i) => { const { start, first } = ranges[i], from = g.index.array; for (let k = 0; k < from.length; k++) index[start + k] = from[k] + first; });
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  return { geometry, ranges };
+}
+
+/**
+ * Cells drawn alike, as one mesh. three.js makes everything ready for it once; the cells in view are then ranges of one
+ * index, neighbours in it together, and all but the first are asked of WebGL here. Only for what is solid: it does not
+ * matter which cell comes first.
+ */
+export function cellsMesh(cells, material) {
+  const { geometry, ranges } = joinCells(cells);
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -485,6 +512,20 @@ export function cellsMesh(cells, material) {
     for (let i = 2; i < runs.length; i += 2) gl.drawElements(gl.TRIANGLES, runs[i + 1], gl.UNSIGNED_INT, runs[i] * 4);
   };
   return mesh;
+}
+
+/** Cells drawn alike of which it matters which comes first: a mesh for each, but all from the same arrays (draw-list.js). */
+function sharedCells(cells, material) {
+  const { geometry, ranges } = joinCells(cells);
+  return ranges.map(({ start, count, sphere }) => {
+    const own = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
+    own.setIndex(geometry.index);
+    own.setDrawRange(start, count);
+    own.boundingSphere = sphere;
+    own.arraysOf = geometry;
+    return new THREE.Mesh(own, material);
+  });
 }
 
 /** Draw a batched world (batchStatic's group) from `atlases` (its own, or scaledAtlases'). */
@@ -514,35 +555,32 @@ export function batchStatic(scene, roots, renderer, options = {}) {
   const sources = new Map();
   for (const o of meshes) if (o.material.map) sources.set(o.material.map.source, o.material.map);
   const atlases = buildAtlases(renderer, tiles, sources, atlasCount, atlasSize);
-  const materials = new Map(), solid = new Map();   // solid: material and order -> its cells' geometries
+  const materials = new Map(), solid = new Map(), seeThrough = new Map();   // material (and order) -> its cells' geometries
   const out = new THREE.Group();
   out.name = 'static';
   for (const g of groups) {
-    const mk = `${g.atlas}|${drawKey(g.sample)}`;
+    const sample = batchSample(g.sample), mk = `${g.atlas}|${drawKey(sample)}`;
     let material = materials.get(mk);
-    if (!material) materials.set(mk, material = atlasMaterial(g.sample, g.atlas >= 0 ? atlases[g.atlas] : null));
+    if (!material) materials.set(mk, material = atlasMaterial(sample, g.atlas >= 0 ? atlases[g.atlas] : null));
     const geometry = mergeParts(g.parts, g.textured);
-    if (!g.sample.transparent) {
-      const rk = `${mk}|${g.renderOrder}`;
-      if (!solid.has(rk)) solid.set(rk, { material, renderOrder: g.renderOrder, cells: [] });
-      solid.get(rk).cells.push(geometry);
+    if (hasBacks(g.sample)) geometry.setIndex(new THREE.BufferAttribute(backsFirst(geometry.index.array), 1));
+    if (g.sample.transparent) {
+      if (!seeThrough.has(material)) seeThrough.set(material, []);
+      seeThrough.get(material).push({ geometry, group: g });
       continue;
     }
-    // Both sides of what is see-through: three.js draws the back and then the front, and for that changes the material twice
-    // for every mesh in every picture, and makes out its program again each time. As two materials nothing changes.
-    const sides = g.sample.side === THREE.DoubleSide && !material.forceSinglePass ? [THREE.BackSide, THREE.FrontSide] : [null];
-    for (const side of sides) {
-      let own = material;
-      if (side !== null) {
-        const sample = Object.create(g.sample, { side: { value: side } }), sk = `${g.atlas}|${drawKey(sample)}`;
-        own = materials.get(sk);
-        if (!own) materials.set(sk, own = atlasMaterial(sample, g.atlas >= 0 ? atlases[g.atlas] : null));
-      }
-      const mesh = new THREE.Mesh(geometry, own);     // at the same distance the one made first is drawn first
-      mesh.name = `static ${g.key}`;
-      mesh.renderOrder = g.renderOrder;
-      out.add(mesh);
-    }
+    const rk = `${mk}|${g.renderOrder}`;
+    if (!solid.has(rk)) solid.set(rk, { material, renderOrder: g.renderOrder, cells: [] });
+    solid.get(rk).cells.push(geometry);
+  }
+  const meshOf = new Map();
+  for (const [material, list] of seeThrough) sharedCells(list.map((x) => x.geometry), material).forEach((mesh, i) => meshOf.set(list[i].group, mesh));
+  for (const g of groups) {     // at the same distance the one made first is drawn first
+    const mesh = meshOf.get(g);
+    if (!mesh) continue;
+    mesh.name = `static ${g.key}`;
+    mesh.renderOrder = g.renderOrder;
+    out.add(mesh);
   }
   for (const [key, { material, renderOrder, cells }] of solid) {
     const mesh = cellsMesh(cells, material);

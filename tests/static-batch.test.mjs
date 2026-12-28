@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { packTiles, wrapCode, mergeParts, planBatches, atlasMaterial, swapAtlases, PAD } from '../src/static-batch.js';
+import { packTiles, wrapCode, mergeParts, planBatches, atlasMaterial, swapAtlases, backsFirst, PAD } from '../src/static-batch.js';
 
 test('packTiles: every tile inside its atlas, ringed by PAD, none overlapping', () => {
   const tiles = [];
@@ -135,4 +135,16 @@ test('scaled atlases: the layout size stays the uniform, atlasScale follows the 
   bigM.onBeforeCompile(s2);
   assert.deepEqual(s2.uniforms.atlasSize.value.toArray(), [4, 4], 'a scaled atlas: the layout size, not the picture');
   assert.equal(s2.uniforms.atlasScale.value, 4);
+});
+
+test('backsFirst: every triangle turned round, then every triangle as it was', () => {
+  assert.deepEqual([...backsFirst(new Uint32Array([0, 1, 2, 3, 4, 5]))], [0, 2, 1, 3, 5, 4, 0, 1, 2, 3, 4, 5]);
+});
+
+test('planBatches: what the alpha test throws away whole is not drawn', () => {
+  const tex = texture(8, 8), root = new THREE.Group();
+  root.add(quad(new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.998, opacity: 0.6 })), quad(new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.998 })));
+  const { meshes, groups } = planBatches([root]);
+  assert.equal(meshes.length, 2);
+  assert.deepEqual(groups.map((g) => g.parts.length), [1]);
 });
