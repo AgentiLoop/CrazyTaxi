@@ -14,6 +14,7 @@ import { CITIES } from './start.js';
 import { loadGltf, releaseGltf, packBatched, makeUnlit, GameCamera, packView, pixelRatio } from './scene.js';
 import { batchStatic } from './static-batch.js';
 import { pullOverlays } from './overlays.js';
+import { loadCity, drawCity } from './baked-city.js';
 import { PeopleView } from './people.js';
 import { Hud, HUD_CSS } from './hud.js';
 import { CartoonDigits } from './cartoon-digits.js';
@@ -125,18 +126,24 @@ async function main() {
   const later = CRAZY ? null : Promise.all([traffic.loadAll(), people.loadAll()]).catch((e) => { console.warn(`traffic and people: ${e.message}`); return []; });
   const audio = new GameAudio(ASSETS);
   const digits = new CartoonDigits(ASSETS);
-  const [cityGltf, propsGltf, cabGltf] = await Promise.all([
-    loadGltf(ASSETS + city.models, progress('City')),
-    loadGltf(ASSETS + city.props),
+  // The city ready to be drawn, if the release has it (tools/bake_city.mjs); else its models, merged below.
+  const isBatched = params.get('batch') !== '0';
+  const loadModels = () => Promise.all([loadGltf(ASSETS + city.models, progress('City')), loadGltf(ASSETS + city.props)]);
+  const loadBaked = () => loadCity(ASSETS + city.models.replace('.glb', '_batched.BIN'), () => say('Loading the city\'s pictures...')).catch(() => null);
+  const [baked, cabGltf] = await Promise.all([
+    CRAZY || !isBatched || !import.meta.env.VITE_ASSETS ? null : loadBaked(),
     loadGltf(ASSETS + `vehicles/cabs/cab_${CAB}.glb`),
     people.load(),
     audio.load(),
     digits.load(),
   ]);
-  scene.add(makeUnlit(cityGltf.scene));
-  scene.add(makeUnlit(propsGltf.scene));
-  pullOverlays(cityGltf.scene);   // the details laid flat on another face (shadows on the pavement)
-  pullOverlays(propsGltf.scene);
+  const [cityGltf, propsGltf] = baked ? [] : await loadModels();
+  if (!baked) {
+    scene.add(makeUnlit(cityGltf.scene));
+    scene.add(makeUnlit(propsGltf.scene));
+    pullOverlays(cityGltf.scene);   // the details laid flat on another face (shadows on the pavement)
+    pullOverlays(propsGltf.scene);
+  }
 
   const cabModel = makeUnlit(cabGltf.scene);
   const wheelMeshes = [];
@@ -208,8 +215,10 @@ async function main() {
   // The city and its set objects merged into a few draw calls (src/static-batch.js): the
   // 60 fps need it. Off with ?batch=0. The hi-res pack draws the batches from scaled atlases
   // (scene.js packBatched), on now (?hires=1) or when H turns it on.
-  const batched = params.get('batch') !== '0' ? batchStatic(scene, [cityGltf.scene, propsGltf.scene], renderer) : null;
-  if (batched) {
+  const ready = baked && drawCity(scene, baked, renderer);
+  const batched = ready ? ready.batched : isBatched ? batchStatic(scene, [cityGltf.scene, propsGltf.scene], renderer) : null;
+  if (ready) packBatched(batched, [ready.gltf], renderer);
+  else if (batched) {
     packBatched(batched, [cityGltf, propsGltf], renderer);
     releaseGltf(cityGltf); releaseGltf(propsGltf);   // the single meshes' arrays go back to the browser
   }

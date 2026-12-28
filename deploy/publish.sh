@@ -9,6 +9,7 @@ for dir in asset-release/lowres asset-release/hires; do
   printf '/*\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=86400\n' > $dir/_headers
   printf '*.br\n.git\n.gitignore\n.DS_Store\nREADME.md\n' > $dir/.assetsignore
 done
-printf '!/models/BINC*.glb.br\n!/disc/*.BIN.br\n!/characters/motions.glb.br\n' >> asset-release/lowres/.assetsignore
+printf '!/models/BINC*.glb.br\n!/models/BINC*.BIN.br\n!/disc/*.BIN.br\n!/characters/motions.glb.br\n' >> asset-release/lowres/.assetsignore
+node tools/bake_city.mjs   # the cities ready to be drawn, by the same code as the build's
 VITE_ASSETS=https://ctlow.gokart.games/ VITE_PACK=https://cthigh.gokart.games/ npm run build
 for site in ctlow cthigh ct; do npx wrangler@4 deploy -c deploy/$site.toml; done

@@ -572,6 +572,13 @@ function textureAlpha(texture) {
   return kind;
 }
 
+/** The release's textures by their KTX2s' URLs, with what their texels' alpha is (bakedAlphas): what baked-city.js draws the city with. */
+export const bakedTextures = (list) => Promise.all(list.map(async ({ uri, alpha }) => {
+  const texture = await ktx2Loader().loadAsync(uri);
+  if (alpha) textureAlphas.set(texture.image, alpha);
+  return texture;
+}));
+
 /** True when a geometry's vertex colours carry alpha below 1. */
 function vertexAlpha(geometry) {
   const c = geometry.attributes.color;

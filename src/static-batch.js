@@ -487,8 +487,9 @@ function joinCells(cells) {
  * index, neighbours in it together, and all but the first are asked of WebGL here. Only for what is solid: it does not
  * matter which cell comes first.
  */
-export function cellsMesh(cells, material) {
-  const { geometry, ranges } = joinCells(cells);
+export const cellsMesh = (cells, material) => joinedMesh(joinCells(cells), material);
+
+function joinedMesh({ geometry, ranges }, material) {
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -515,8 +516,7 @@ export function cellsMesh(cells, material) {
 }
 
 /** Cells drawn alike of which it matters which comes first: a mesh for each, but all from the same arrays (draw-list.js). */
-function sharedCells(cells, material) {
-  const { geometry, ranges } = joinCells(cells);
+function sharedCells({ geometry, ranges }, material) {
   return ranges.map(({ start, count, sphere }) => {
     const own = new THREE.BufferGeometry();
     for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
@@ -542,6 +542,65 @@ export function swapAtlases(batched, atlases) {
   }
 }
 
+/** What atlasMaterial, drawKey and the baked file (baked-city.js) want to know of a material. */
+const drawnAs = ({ alphaTest, alphaToCoverage, side, transparent, opacity, depthWrite, depthTest, blending, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, userData: { decal, pull } }) =>
+  ({ alphaTest, alphaToCoverage, side, transparent, opacity, depthWrite, depthTest, blending, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, userData: { decal, pull } });
+
+/**
+ * The meshes under `roots` as few, without a renderer: { meshes: those they are made of, tiles, atlasCount, atlasSize,
+ * materials: [{ key, atlas, sample }], joined: [{ material, geometry, ranges, ... }] }. What is see-through has in `order`
+ * and `names` which mesh each range is; what is solid has a `name` and a `renderOrder`.
+ */
+export function mergeStatic(roots, options = {}) {
+  const atlasSize = options.atlasSize || ATLAS_SIZE;
+  const { meshes, tiles, groups, atlasCount } = planBatches(roots, { cell: options.cell || CELL, atlasSize });
+  const materials = [], numbers = new Map(), solid = new Map(), seeThrough = new Map();   // material (and order) -> its cells' geometries
+  groups.forEach((g, order) => {
+    const sample = batchSample(g.sample), key = `${g.atlas}|${drawKey(sample)}`;
+    let material = numbers.get(key);
+    if (material === undefined) { numbers.set(key, material = materials.length); materials.push({ key, atlas: g.atlas, sample: drawnAs(sample) }); }
+    const geometry = mergeParts(g.parts, g.textured);
+    if (hasBacks(g.sample)) geometry.setIndex(new THREE.BufferAttribute(backsFirst(geometry.index.array), 1));
+    if (g.sample.transparent) {
+      if (!seeThrough.has(material)) seeThrough.set(material, { material, order: [], names: [], renderOrders: [], cells: [] });
+      const list = seeThrough.get(material);
+      list.order.push(order); list.names.push(`static ${g.key}`); list.renderOrders.push(g.renderOrder); list.cells.push(geometry);
+      return;
+    }
+    const rk = `${key}|${g.renderOrder}`;
+    if (!solid.has(rk)) solid.set(rk, { material, name: `static ${rk}`, renderOrder: g.renderOrder, cells: [] });
+    solid.get(rk).cells.push(geometry);
+  });
+  const joined = [...seeThrough.values(), ...solid.values()].map(({ cells, ...rest }) => ({ ...rest, ...joinCells(cells) }));
+  return { meshes, tiles, atlasCount, atlasSize, materials, joined };
+}
+
+/** What mergeStatic made, to be drawn: the Group batchStatic returns. `sources`: tile id -> its texture. */
+export function drawStatic(scene, { tiles, atlasCount, atlasSize, materials, joined, from }, sources, renderer) {
+  const atlases = buildAtlases(renderer, tiles, sources, atlasCount, atlasSize);
+  const made = materials.map(({ atlas, sample }) => atlasMaterial(sample, atlas >= 0 ? atlases[atlas] : null));
+  const out = new THREE.Group(), inOrder = [];
+  out.name = 'static';
+  for (const one of joined) if (one.order) {
+    sharedCells(one, made[one.material]).forEach((mesh, i) => {
+      mesh.name = one.names[i];
+      mesh.renderOrder = one.renderOrders[i];
+      inOrder[one.order[i]] = mesh;
+    });
+  }
+  for (const mesh of inOrder) if (mesh) out.add(mesh);     // at the same distance the one made first is drawn first
+  for (const one of joined) if (!one.order) {
+    const mesh = joinedMesh(one, made[one.material]);
+    mesh.name = one.name;
+    mesh.renderOrder = one.renderOrder;
+    out.add(mesh);
+  }
+  out.userData = { atlases: atlases.length, tiles: tiles.length, meshes: out.children.length, from };
+  out.batch = { tiles, sources, atlasCount, atlasSize, atlases, materials: materials.map(({ atlas }, i) => [atlas, made[i]]) };
+  scene.add(out);
+  return out;
+}
+
 /**
  * Replace the meshes under `roots` with the batched ones (a Group "static" added to
  * `scene`); the emptied roots leave the scene. Returns the group ({ atlases, meshes:
@@ -550,44 +609,9 @@ export function swapAtlases(batched, atlases) {
  * as .batch).
  */
 export function batchStatic(scene, roots, renderer, options = {}) {
-  const cellSize = options.cell || CELL, atlasSize = options.atlasSize || ATLAS_SIZE;
-  const { meshes, tiles, groups, atlasCount } = planBatches(roots, { cell: cellSize, atlasSize });
-  const sources = new Map();
+  const merged = mergeStatic(roots, options), { meshes } = merged, sources = new Map();
   for (const o of meshes) if (o.material.map) sources.set(o.material.map.source, o.material.map);
-  const atlases = buildAtlases(renderer, tiles, sources, atlasCount, atlasSize);
-  const materials = new Map(), solid = new Map(), seeThrough = new Map();   // material (and order) -> its cells' geometries
-  const out = new THREE.Group();
-  out.name = 'static';
-  for (const g of groups) {
-    const sample = batchSample(g.sample), mk = `${g.atlas}|${drawKey(sample)}`;
-    let material = materials.get(mk);
-    if (!material) materials.set(mk, material = atlasMaterial(sample, g.atlas >= 0 ? atlases[g.atlas] : null));
-    const geometry = mergeParts(g.parts, g.textured);
-    if (hasBacks(g.sample)) geometry.setIndex(new THREE.BufferAttribute(backsFirst(geometry.index.array), 1));
-    if (g.sample.transparent) {
-      if (!seeThrough.has(material)) seeThrough.set(material, []);
-      seeThrough.get(material).push({ geometry, group: g });
-      continue;
-    }
-    const rk = `${mk}|${g.renderOrder}`;
-    if (!solid.has(rk)) solid.set(rk, { material, renderOrder: g.renderOrder, cells: [] });
-    solid.get(rk).cells.push(geometry);
-  }
-  const meshOf = new Map();
-  for (const [material, list] of seeThrough) sharedCells(list.map((x) => x.geometry), material).forEach((mesh, i) => meshOf.set(list[i].group, mesh));
-  for (const g of groups) {     // at the same distance the one made first is drawn first
-    const mesh = meshOf.get(g);
-    if (!mesh) continue;
-    mesh.name = `static ${g.key}`;
-    mesh.renderOrder = g.renderOrder;
-    out.add(mesh);
-  }
-  for (const [key, { material, renderOrder, cells }] of solid) {
-    const mesh = cellsMesh(cells, material);
-    mesh.name = `static ${key}`;
-    mesh.renderOrder = renderOrder;
-    out.add(mesh);
-  }
+  const out = drawStatic(scene, { ...merged, from: meshes.length }, sources, renderer);
   for (const o of meshes) {
     o.removeFromParent();
     o.geometry.dispose();   // never uploaded; this and the parser's caches (scene.js releaseGltf) free the arrays
@@ -598,8 +622,5 @@ export function batchStatic(scene, roots, renderer, options = {}) {
     if (!node.isMesh && node.children.length === 0 && node.parent) node.removeFromParent();
   };
   for (const root of roots) prune(root);
-  out.userData = { atlases: atlases.length, tiles: tiles.length, meshes: out.children.length, from: meshes.length };
-  out.batch = { tiles, sources, atlasCount, atlasSize, atlases, materials: [...materials].map(([k, m]) => [parseInt(k, 10), m]) };
-  scene.add(out);
   return out;
 }
