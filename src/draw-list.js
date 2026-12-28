@@ -55,8 +55,9 @@ export class DrawList {
   /** Before three.js draws again: it may not go by what it remembers to have sent. */
   giveBack() {
     this.isAhead = false;
-    const { depth } = this.renderer.state.buffers, isReversed = depth.getReversed();
-    this.renderer.resetState();     // which forgets that, too
+    const { depth } = this.renderer.state.buffers, isReversed = depth.getReversed(), target = this.renderer.getRenderTarget();
+    this.renderer.resetState();     // which forgets both, too
+    this.renderer.setRenderTarget(target);
     depth.setReversed(isReversed);
     depth.setClear(1);
     const forget = (list) => { for (const u of list) { if (u.cache) u.cache.length = 0; if (u.seq) forget(u.seq); } };
@@ -120,7 +121,7 @@ export class DrawList {
     const { geometry, material } = o, still = isInView || isStill(o.matrixWorld.elements);
     if (o.frustumCulled && !isInView) {
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-      let sphere = geometry.boundingSphere;
+      let sphere = o.boundingSphere || geometry.boundingSphere;     // three.js, too, asks the object first
       if (!still) sphere = _sphere.copy(sphere).applyMatrix4(o.matrixWorld);
       if (!_frustum.intersectsSphere(sphere)) return true;
     }
@@ -134,7 +135,7 @@ export class DrawList {
     if (!item) item = this.items[this.count] = { o: null, geometry: null, material: null, m: null, known: null, arrays: null, group: 0, order: 0, id: 0, z: 0, still: false };
     this.count++;
     if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-    const c = _centre.copy(geometry.boundingSphere.center);
+    const c = _centre.copy((o.boundingSphere || geometry.boundingSphere).center);
     if (!still) c.applyMatrix4(o.matrixWorld);
     c.applyMatrix4(_seen);
     item.o = o; item.geometry = geometry; item.material = material; item.m = m; item.known = known; item.arrays = arrays;

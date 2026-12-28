@@ -118,7 +118,7 @@ async function main() {
   const stops = stopSet ? stopSet.stops : [];
 
   say('Loading city...');
-  const people = new PeopleView(scene, ASSETS);
+  const people = new PeopleView(scene, ASSETS, params.get('batch') !== '0' ? renderer : null);
   people.setSpidey(spidey);
   const audio = new GameAudio(ASSETS);
   const digits = new CartoonDigits(ASSETS);

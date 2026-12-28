@@ -18,11 +18,13 @@
 // by the law of cosines) and the hand or foot angles ([9], [11], [14], [16]).
 // (The pick-up circle, the dollar marker and the destination: src/kyaku-marks.js.)
 import * as THREE from 'three';
-import { loadGltf, makeUnlit } from './scene.js';
+import { loadGltf, makeUnlit, packBatched, releaseGltf } from './scene.js';
+import { mergeParted, partedMeshes } from './parted.js';
 import { spideySkin, SPIDEY_CHARACTER } from './spidey.js';
 import { spmanSkin } from './spman.js';
 
 const FRAME_RATE = 30;
+const REACH = 1.2;      // a figure's sphere is so much larger than its limbs are long
 const TURN = 0x10000;
 const QUARTER = 0x4000;
 // Per limb (left hand, right hand, left foot, right foot): target slot, root angles,
@@ -119,9 +121,50 @@ export function vKey(frame, frames) {
   return ((frame % n) + n) % n;
 }
 
+const BONE = /^bone_(\d+)$/;
+const isAtHome = (o) => o.position.lengthSq() === 0 && o.scale.x === 1 && o.scale.y === 1 && o.scale.z === 1 && Math.abs(o.quaternion.w) === 1;
+
+/**
+ * A figure's meshes as one or a few (src/parted.js), or null where a mesh hangs from something else than a bone.
+ * { merged, reach: from the root bone to the farthest a part can be }.
+ */
+async function mergeFigure(renderer, model) {
+  const parts = [], far = new Map();
+  let reach = 0, isPlain = true;
+  const walk = (o, bone, distance) => {
+    const m = BONE.exec(o.name);
+    if (m) {
+      distance = bone < 0 ? 0 : distance + o.position.length();
+      bone = +m[1];
+      far.set(bone, distance);
+    } else if (!isAtHome(o)) isPlain = false;
+    if (o.isMesh) {
+      if (bone < 0 || Array.isArray(o.material)) { isPlain = false; return; }
+      o.matrixWorld.identity();
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const { center, radius } = o.geometry.boundingSphere;
+      reach = Math.max(reach, distance + center.length() + radius);
+      parts.push({ mesh: o, part: bone });
+    }
+    for (const c of o.children) walk(c, bone, distance);
+  };
+  walk(model, -1, 0);
+  if (!isPlain || !parts.length) return null;
+  return { merged: await mergeParted(renderer, parts), reach };
+}
+
+const bonesOf = (root) => {
+  const bones = new Map();
+  root.traverse((o) => { const m = BONE.exec(o.name); if (m) bones.set(+m[1], o); });
+  return bones;
+};
+
 export class PeopleView {
-  constructor(scene, assets) {
+  /** @param renderer to draw each figure as one mesh; without it as the model's own meshes */
+  constructor(scene, assets, renderer = null) {
     this.scene = scene;
+    this.renderer = renderer;
+    this.figures = new WeakMap();   // model -> what mergeFigure made of it
     this.assets = assets;
     this.models = new Map();        // character -> Promise<Object3D>
     this.pool = new Map();          // character -> instances
@@ -165,7 +208,18 @@ export class PeopleView {
     if (!this.models.has(ch)) {
       // File names are the character index in hex (char_2a.glb).
       const p = loadGltf(`${this.assets}characters/characters/char_${ch.toString(16).padStart(2, '0')}.glb`)
-        .then((g) => (ch === SPIDEY_CHARACTER && this.spidey === 'spidey' ? spideySkin(makeUnlit(g.scene)) : makeUnlit(g.scene)));
+        .then(async (g) => {
+          const model = makeUnlit(g.scene);
+          if (ch === SPIDEY_CHARACTER && this.spidey) return this.spidey === 'spidey' ? spideySkin(model) : model;
+          const figure = this.renderer && await mergeFigure(this.renderer, model);
+          if (figure) {
+            packBatched(figure.merged, [g], this.renderer);
+            releaseGltf(g);
+            for (const o of bonesOf(model).values()) o.remove(...o.children.filter((c) => !BONE.test(c.name)));
+            this.figures.set(model, figure);
+          }
+          return model;
+        });
       this.models.set(ch, p);
     }
     return this.models.get(ch);
@@ -175,18 +229,22 @@ export class PeopleView {
     let list = this.pool.get(ch);
     if (!list) { list = []; this.pool.set(ch, list); }
     while (list.length <= n) {
-      const inst = { group: new THREE.Group(), body: null, bones: null, mixer: null, actions: new Map(), used: false };
+      const inst = { group: new THREE.Group(), body: null, bones: null, mixer: null, places: null, reach: null, actions: new Map(), used: false };
       inst.group.matrixAutoUpdate = false;
       this.scene.add(inst.group);
       list.push(inst);
       const spman = ch === SPIDEY_CHARACTER && this.spidey === 'spman';
       this.character(ch).then(async (model) => {
         const body = spman ? await spmanSkin(model.clone(), this.assets) : model.clone();   // SPMAN: his own mesh on each copy's bones
-        inst.bones = new Map();
-        body.traverse((o) => { if (o.name.startsWith('bone_')) inst.bones.set(+o.name.slice(5), o); });
+        inst.bones = bonesOf(body);
         inst.mixer = new THREE.AnimationMixer(body);
         inst.body = body;
-        inst.group.add(body);
+        const figure = this.figures.get(model);
+        if (!figure) { inst.group.add(body); return; }
+        const { meshes, places, update } = partedMeshes(figure.merged, figure.reach * REACH);
+        inst.places = places;
+        inst.reach = update;
+        inst.group.add(...meshes);
       });
     }
     return list[n];
@@ -250,6 +308,19 @@ export class PeopleView {
     }
   }
 
+  /** Where each bone is in the figure, for a merged one (the bones themselves are not in the scene). */
+  place(inst) {
+    const { places, bones } = inst, visit = (o, parent) => {
+      const m = o.matrix;
+      m.compose(o.position, o.quaternion, o.scale);
+      if (parent) m.premultiply(parent);
+      m.toArray(places, +BONE.exec(o.name)[1] * 16);
+      for (const c of o.children) visit(c, m);
+    };
+    visit(bones.get(0), null);
+    inst.reach();
+  }
+
   /** @param people car.people this frame */
   update(people) {
     for (const list of this.pool.values()) for (const inst of list) inst.used = false;
@@ -267,6 +338,7 @@ export class PeopleView {
         if (p.kind === 'fcv') this.poseFcv(inst, p.buffer);
         else if (p.kind === 'v') this.poseV(inst, [[p.motion, p.frame, 1]]);
         else this.poseV(inst, [[p.motion, p.frame, 1 - p.weight], [p.motionB, p.frameB, p.weight]]);
+        if (inst.places) this.place(inst);
       }
     }
     this.drawn = 0;

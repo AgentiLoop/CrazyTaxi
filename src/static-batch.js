@@ -70,17 +70,17 @@ function collect(roots) {
 }
 
 /** The way a material draws (everything but its texture and colour, which the batch carries itself). */
-function drawKey(m) {
+export function drawKey(m) {
   return [m.alphaTest, m.side, m.transparent ? 1 : 0, m.opacity, m.depthWrite ? 1 : 0, m.depthTest ? 1 : 0, m.blending, m.polygonOffset ? m.polygonOffsetFactor : 0].join('|');
 }
 
-const ATLAS_VERTEX = /* glsl */`
+export const ATLAS_VERTEX = /* glsl */`
 attribute vec4 tile;
 attribute vec2 wrap;
 varying vec4 vTile;
 varying vec2 vWrap;
 `;
-const ATLAS_FRAGMENT = /* glsl */`
+export const ATLAS_FRAGMENT = /* glsl */`
 varying vec4 vTile;
 varying vec2 vWrap;
 uniform vec2 atlasSize;
@@ -96,7 +96,7 @@ uniform float atlasScale;
 // moire), it is supersampled - up to ATLAS_SUPERSAMPLE x ATLAS_SUPERSAMPLE taps across the
 // pixel's footprint, each wrapped inside the tile, so the average never bleeds into a neighbour.
 export const ATLAS_SUPERSAMPLE = 6;
-const ATLAS_MAP = /* glsl */`
+export const ATLAS_MAP = /* glsl */`
 #ifdef USE_MAP
   vec2 u = vMapUv;
   vec2 scaled = u * vTile.zw / atlasSize;
@@ -131,7 +131,7 @@ const ATLAS_MAP = /* glsl */`
 `;
 
 /** Only an atlas with mipmaps needs its shader to work out which level a pixel wants. */
-function setLevels(material, atlas) {
+export function setLevels(material, atlas) {
   const defines = atlas.minFilter === THREE.LinearMipmapLinearFilter ? { ATLAS_MIPMAPS: '' } : undefined;
   if (!defines === !material.defines) return;
   material.defines = defines;
@@ -178,7 +178,7 @@ export function atlasMaterial(sample, atlas) {
 // 10 000, more nearer in). A detail laid on another detail (overlays.js) is pulled once more
 // per layer under it.
 export const DECAL_PULL = 5e-4;
-const decalProject = (layer) => /* glsl */`#include <project_vertex>
+export const decalProject = (layer) => /* glsl */`#include <project_vertex>
   mvPosition.xyz *= ${1 - DECAL_PULL * layer};
   gl_Position = projectionMatrix * mvPosition;`;
 
@@ -294,7 +294,7 @@ export function planBatches(roots, { cell = CELL, atlasSize = ATLAS_SIZE } = {})
 }
 
 /** An empty atlas of `size` texels on the GPU (a layout of `layoutSize`; mipmapped if asked). */
-function newAtlas(renderer, size, layoutSize, mipmapped, name) {
+export function newAtlas(renderer, size, layoutSize, mipmapped, name) {
   // Storage only (source.dataReady false: nothing to upload); the tiles are copied in.
   const tex = new THREE.DataTexture(null, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.source.dataReady = false;
@@ -385,7 +385,7 @@ function decoded(renderer, src, w, h, nearest) {
 }
 
 /** copyTile from a texture of any kind: a compressed one drawn at the tile's size x scale first. */
-function copyAnyTile(renderer, src, dst, t, scale, nearest) {
+export function copyAnyTile(renderer, src, dst, t, scale, nearest) {
   if (!src.isCompressedTexture) { copyTile(renderer, src, dst, t, scale); return; }
   const rt = decoded(renderer, src, t.width * scale, t.height * scale, nearest);
   copyTile(renderer, rt.texture, dst, t, scale);
@@ -490,6 +490,7 @@ export function cellsMesh(cells, material) {
 /** Draw a batched world (batchStatic's group) from `atlases` (its own, or scaledAtlases'). */
 export function swapAtlases(batched, atlases) {
   const { materials } = batched.batch;
+  batched.batch.drawn = atlases;
   for (const [index, material] of materials) {
     if (index < 0) continue;
     const atlas = atlases[index];
