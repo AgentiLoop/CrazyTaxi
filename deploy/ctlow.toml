@@ -1,5 +1,6 @@
 # The asset release's lowres/ (what the game loads by default), served with CORS for ct.gokart.games.
 name = "ctlow"
+main = "ctlow.js"
 compatibility_date = "2026-09-01"
 workers_dev = true
 routes = [
@@ -7,3 +8,5 @@ routes = [
 ]
 [assets]
 directory = "../asset-release/lowres"
+binding = "ASSETS"
+run_worker_first = ["/models/BINC*", "/disc/*", "/characters/motions.glb"]
