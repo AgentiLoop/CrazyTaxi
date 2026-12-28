@@ -19,7 +19,7 @@
 // (The pick-up circle, the dollar marker and the destination: src/kyaku-marks.js.)
 import * as THREE from 'three';
 import { loadGltf, makeUnlit, packBatched, releaseGltf } from './scene.js';
-import { partedAtlas, mergeParted, partedMeshes } from './parted.js';
+import { partedAtlas, mergeParted, partedMeshes, placedMeshes } from './parted.js';
 import { spideySkin, SPIDEY_CHARACTER } from './spidey.js';
 import { spmanSkin } from './spman.js';
 
@@ -154,6 +154,31 @@ async function mergeFigure(renderer, model) {
   return { merged: mergeParted(await partedAtlas(renderer, parts.map((p) => p.mesh.material)), parts), reach };
 }
 
+/** What is seen of a suited figure (src/spidey.js), for placedMeshes: { pieces, nodes }. */
+function suitPieces(body) {
+  const pieces = [], nodes = [];
+  body.traverseVisible((o) => {
+    if (!o.isMesh) return;
+    let node = o;
+    while (!BONE.test(node.name) && isAtHome(node)) node = node.parent;     // the eyes have places of their own
+    if (!nodes.includes(node)) nodes.push(node);
+    const { index, attributes: { position, uv } } = o.geometry;
+    pieces.push({ material: o.material, position: position.array, uv: uv && uv.array, index: index && index.array, part: nodes.indexOf(node) });
+  });
+  return { pieces, nodes };
+}
+
+/** SPMAN's skinned mesh (each corner on one bone) for placedMeshes: { pieces, nodes }. */
+function skinPieces({ geometry, material, skeleton }) {
+  const { position, uv, skinIndex } = geometry.attributes;
+  const pieces = geometry.groups.map(({ start, count, materialIndex }) => ({
+    material: material[materialIndex],
+    position: position.array.subarray(start * 3, (start + count) * 3), uv: uv.array.subarray(start * 2, (start + count) * 2),
+    part: Uint8Array.from({ length: count }, (_, i) => skinIndex.getX(start + i)),
+  }));
+  return { pieces, nodes: skeleton.bones };
+}
+
 const bonesOf = (root) => {
   const bones = new Map();
   root.traverse((o) => { const m = BONE.exec(o.name); if (m) bones.set(+m[1], o); });
@@ -246,16 +271,25 @@ export class PeopleView {
     let list = this.pool.get(ch);
     if (!list) { list = []; this.pool.set(ch, list); }
     while (list.length <= n) {
-      const inst = { group: new THREE.Group(), body: null, bones: null, mixer: null, places: null, reach: null, actions: new Map(), used: false };
+      const inst = { group: new THREE.Group(), body: null, bones: null, mixer: null, places: null, reach: null, isPlaced: false, actions: new Map(), used: false };
       inst.group.matrixAutoUpdate = false;
       this.scene.add(inst.group);
       list.push(inst);
-      const spman = ch === SPIDEY_CHARACTER && this.spidey === 'spman';
+      const driver = ch === SPIDEY_CHARACTER ? this.spidey : '', spman = driver === 'spman';
       inst.ready = this.character(ch).then(async (model) => {
         const body = spman ? await spmanSkin(model.clone(), this.assets) : model.clone();   // SPMAN: his own mesh on each copy's bones
         inst.bones = bonesOf(body);
         inst.mixer = new THREE.AnimationMixer(body);
         inst.body = body;
+        if (driver && this.renderer) {
+          const { pieces, nodes } = spman ? skinPieces(body.getObjectByName('spman')) : suitPieces(body), meshes = [];
+          body.traverse((o) => { if (o.isMesh && !nodes.includes(o)) meshes.push(o); });
+          for (const o of meshes) o.removeFromParent();
+          body.parent = inst.group;     // it moves with the figure, but is not looked through to be drawn
+          inst.group.add(...placedMeshes(pieces, nodes, spman));
+          inst.isPlaced = true;
+          return;
+        }
         const figure = this.figures.get(model);
         if (!figure) { inst.group.add(body); return; }
         const { meshes, places, update } = partedMeshes(figure.merged, figure.reach * REACH);
@@ -356,6 +390,7 @@ export class PeopleView {
         else if (p.kind === 'v') this.poseV(inst, [[p.motion, p.frame, 1]]);
         else this.poseV(inst, [[p.motion, p.frame, 1 - p.weight], [p.motionB, p.frameB, p.weight]]);
         if (inst.places) this.place(inst);
+        if (inst.isPlaced) { inst.group.matrixWorld.copy(inst.group.matrix); inst.body.updateMatrixWorld(true); }
       }
     }
     this.drawn = 0;

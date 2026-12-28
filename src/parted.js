@@ -137,3 +137,64 @@ export function partedMeshes(merged, reach, look) {
   };
   return { meshes, places, update };
 }
+
+const _placed = new THREE.Matrix4();
+
+/** `sample` itself, its texture and its own shader too, but with each corner placed by its part's matrix. */
+function placedMaterial(sample, count, places, unbind) {
+  const m = sample.clone();
+  m.onBeforeCompile = (shader, renderer) => {
+    sample.onBeforeCompile(shader, renderer);
+    shader.uniforms.parts = { value: places };
+    if (unbind) shader.uniforms.unbind = { value: unbind };
+    shader.vertexShader = `attribute float part;\nuniform mat4 parts[${count}];\n` + (unbind
+      ? 'uniform mat4 unbind;\n' + shader.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = (unbind * (parts[int(part)] * vec4(position, 1.0))).xyz;')
+      : shader.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition = parts[int(part)] * vec4(transformed, 1.0);\n  gl_Position = projectionMatrix * mvPosition;'));
+  };
+  m.customProgramCacheKey = () => `placed${count}${unbind ? 's' : ''}-${sample.customProgramCacheKey()}`;
+  return m;
+}
+
+/**
+ * A model of parts as one mesh for each texture, which it keeps: for the mods' drivers, whose shaders and textures' levels
+ * an atlas would change. `pieces` is [{ material, position, uv, index, part }], arrays, all with an index or none; `part` is a number
+ * for all or one for each corner: where in `nodes` the object is that places it. Those of a material that draws alike go
+ * together. A corner is worked out by the very steps three.js takes, so that not a pixel is another: for meshes of their
+ * own by the node's place before the camera, for a skinned mesh (isSkin) by its place in the world and back.
+ */
+export function placedMeshes(pieces, nodes, isSkin) {
+  const byKey = new Map(), places = new Float32Array(nodes.length * 16), unbind = isSkin ? new THREE.Matrix4() : null;
+  for (const piece of pieces) {
+    const { material: m } = piece, key = [m.map ? m.map.uuid : '', m.color.getHex(), drawKey(m), m.customProgramCacheKey()].join('|');
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(piece);
+  }
+  const place = function (renderer, scene, camera) {
+    if (isSkin) unbind.copy(this.matrixWorld).invert();
+    nodes.forEach((o, i) => (isSkin ? o.matrixWorld : _placed.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld)).toArray(places, i * 16));
+  };
+  // Materials are drawn in the order they were made in: so are these.
+  return [...byKey.values()].sort((a, b) => a[0].material.id - b[0].material.id).map((list) => {
+    const n = list.reduce((sum, p) => sum + p.position.length / 3, 0), { material } = list[0];
+    const position = new Float32Array(n * 3), uv = new Float32Array(n * 2), part = new Uint8Array(n), index = [];
+    let at = 0;
+    for (const p of list) {
+      const count = p.position.length / 3;
+      if (p.index) for (const i of p.index) index.push(at + i);
+      position.set(p.position, at * 3);
+      if (p.uv) uv.set(p.uv, at * 2);
+      if (typeof p.part === 'number') part.fill(p.part, at, at + count); else part.set(p.part, at);
+      at += count;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    if (material.map) geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.setAttribute('part', new THREE.BufferAttribute(part, 1));
+    if (index.length) geometry.setIndex(index);
+    const mesh = new THREE.Mesh(geometry, placedMaterial(material, nodes.length, places, unbind));
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.onBeforeRender = place;
+    return mesh;
+  });
+}

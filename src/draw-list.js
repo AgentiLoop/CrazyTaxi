@@ -354,7 +354,7 @@ export class DrawList {
     let p = this.programs.get(program);
     if (!p) {
       const uniforms = program.getUniforms(), { modelViewMatrix, normalMatrix, modelMatrix, directionalLights } = uniforms.map;
-      p = { id: program.id, program, uniforms, modelView: modelViewMatrix.addr, normal: normalMatrix, model: modelMatrix, light: directionalLights && directionalLights.map[0].map.direction, material: null, picture: 0, isStill: false };
+      p = { id: program.id, program, uniforms, modelView: modelViewMatrix ? modelViewMatrix.addr : null, normal: normalMatrix, model: modelMatrix, light: directionalLights && directionalLights.map[0].map.direction, material: null, picture: 0, isStill: false };
       this.programs.set(program, p);
     }
     p.material = null;
