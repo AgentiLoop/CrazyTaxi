@@ -74,6 +74,30 @@ export class DrawList {
     if (this.clear && this.gather(scene, camera.layers, 0)) this.draw(scene, camera); else this.learn(scene, camera);
   }
 
+  /**
+   * Draws these meshes once where nobody sees them: their programs are made, their buffers and textures are on the GPU,
+   * and all is known here when the first of them comes into view, which took up to a tenth of a second in the middle of a drive.
+   */
+  prepare(scene, camera, meshes) {
+    const group = new THREE.Group(), hidden = scene.children.filter((o) => o.visible && !o.isLight), done = new Map();
+    for (const { geometry, material } of meshes) {
+      for (const m of Array.isArray(material) ? material : [material]) {
+        const known = done.get(geometry) || done.set(geometry, new Set()).get(geometry);
+        if (known.has(m)) continue;
+        known.add(m);
+        const o = new THREE.Mesh(geometry, m);
+        o.frustumCulled = false;
+        group.add(o);
+      }
+    }
+    for (const o of hidden) o.visible = false;
+    scene.add(group);
+    this.learn(scene, camera);
+    scene.remove(group);
+    for (const o of hidden) o.visible = true;
+    this.renderer.clear();
+  }
+
   // MARK: What is in view
 
   /** False: something in view is not known. */

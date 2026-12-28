@@ -182,6 +182,26 @@ export class TrafficView {
     return m;
   }
 
+  /** Loads every type before the run, and makes a car of each in each of its paints: all that they are drawn with, for DrawList.prepare. */
+  async loadAll() {
+    const meshes = [], isMerged = !!this.renderer && !HIRES;
+    await Promise.all(this.types.map(async (_, type) => {
+      await this.model(type);
+      const model = this.models.get(type), paints = new Set();
+      for (const u of model.variants.values()) for (const name of u.keys()) paints.add(+name.slice('paint_'.length));
+      for (const colour of isMerged && paints.size ? paints : [-1]) {
+        const inst = this.build(type, model, colour, isMerged);
+        this.release(inst);
+        inst.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+        for (const { name, geometry } of inst.painted) {
+          for (const paint of model.variants.get(name).values()) for (const material of [paint, blendPass(paint)]) if (material) meshes.push({ geometry, material });
+        }
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+    }));
+    return meshes;
+  }
+
   /** A new instance of a loaded model: root > [shadow, body > [near/far parts, lamps]]. */
   build(type, model, colour, isMerged) {
     const root = new THREE.Group();

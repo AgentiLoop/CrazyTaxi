@@ -9,9 +9,10 @@ const loader = new GLTFLoader();
 
 // KHR_materials_variants (the traffic cars' paints, "paint_NN"): three.js has no
 // built-in support, so collect each mesh's variant materials by name into
-// gltf.variants: Map<mesh name, Map<variant name, material>>.
+// gltf.variants: Map<mesh name, Map<variant name, material>>. The plugin may not have the
+// extension's own name: GLTFLoader leaves out of userData what a plugin is named after.
 loader.register((parser) => ({
-  name: 'KHR_materials_variants',
+  name: 'paints',
   afterRoot(gltf) {
     const ext = parser.json.extensions && parser.json.extensions.KHR_materials_variants;
     gltf.variants = new Map();

@@ -24,6 +24,7 @@ import { spideySkin, SPIDEY_CHARACTER } from './spidey.js';
 import { spmanSkin } from './spman.js';
 
 const FRAME_RATE = 30;
+const COPIES = 2;       // of each figure made before the run: two alike are often in view
 const REACH = 1.2;      // a figure's sphere is so much larger than its limbs are long
 const TURN = 0x10000;
 const QUARTER = 0x4000;
@@ -197,6 +198,7 @@ export class PeopleView {
           const clip = byName.get(m.name);
           if (clip) this.clips.set(m.address, { clip, frames: m.frames });
         }
+        this.everyone = chars.characters.map((c) => c.index);
         this.bind = fcv.bind_offsets.vectors;
         this.lengths = { arm: fcv.solver_lengths.arm, leg: fcv.solver_lengths.leg };
       });
@@ -225,6 +227,21 @@ export class PeopleView {
     return this.models.get(ch);
   }
 
+  /** Loads every figure before the run: all that they are drawn with, for DrawList.prepare. */
+  async loadAll() {
+    await this.load();
+    const meshes = [];
+    await Promise.all(this.everyone.map(async (ch) => {
+      for (let n = 0; n < COPIES; n++) {
+        const inst = this.instance(ch, n);
+        inst.group.visible = false;
+        await inst.ready;
+        inst.group.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      }
+    }));
+    return meshes;
+  }
+
   instance(ch, n) {
     let list = this.pool.get(ch);
     if (!list) { list = []; this.pool.set(ch, list); }
@@ -234,7 +251,7 @@ export class PeopleView {
       this.scene.add(inst.group);
       list.push(inst);
       const spman = ch === SPIDEY_CHARACTER && this.spidey === 'spman';
-      this.character(ch).then(async (model) => {
+      inst.ready = this.character(ch).then(async (model) => {
         const body = spman ? await spmanSkin(model.clone(), this.assets) : model.clone();   // SPMAN: his own mesh on each copy's bones
         inst.bones = bonesOf(body);
         inst.mixer = new THREE.AnimationMixer(body);

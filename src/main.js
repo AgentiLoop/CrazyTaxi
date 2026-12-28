@@ -120,6 +120,9 @@ async function main() {
   say('Loading city...');
   const people = new PeopleView(scene, ASSETS, params.get('batch') !== '0' ? renderer : null);
   people.setSpidey(spidey);
+  const traffic = new TrafficView(scene, ASSETS, vehicleManifest, people.renderer);
+  // The cars and people come as they are needed in the Crazy Box, whose games have few; a city has all of them within a minute.
+  const later = CRAZY ? null : Promise.all([traffic.loadAll(), people.loadAll()]).catch((e) => { console.warn(`traffic and people: ${e.message}`); return []; });
   const audio = new GameAudio(ASSETS);
   const digits = new CartoonDigits(ASSETS);
   const [cityGltf, propsGltf, cabGltf] = await Promise.all([
@@ -233,7 +236,6 @@ async function main() {
   const cabShadow = new CabShadow(scene, cabGltf, car, cabModel);   // PutMVObj: the cab's shadow volume
   holdStill(cab, new Set([cab, body, ...wheels.flatMap((w) => [w.pivot, w.mesh])]));
   const input = new Input();
-  const traffic = new TrafficView(scene, ASSETS, vehicleManifest, people.renderer);
   const navArrow = new NavArrow(scene, ASSETS);   // the game's arrow model, in front of the camera, to the destination
   const marks = new KyakuMarks(scene, ASSETS);    // the pick-up circles, the dollar markers, the destination's wall
   const boxObjects = CRAZY ? new BoxObjects(scene, ASSETS, COURSE_MODE) : null;   // the Crazy Box games' own models (the balloons)
@@ -254,6 +256,10 @@ async function main() {
     people.clear();
     marks.clear();
     traffic.clear();
+  }
+  if (later) {
+    say('Loading traffic and people...');
+    drawList.prepare(scene, camera, [...(await later).flat(), ...(batched ? batched.children : [])]);
   }
   restart();
 
