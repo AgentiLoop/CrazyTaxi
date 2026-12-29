@@ -691,11 +691,12 @@ export class GameCamera {
  * The device pixel ratio to draw a w x h window at: the screen's up to 2, and at most
  * MAX_PIXELS on the canvas (1920 x 1440, three times the Dreamcast's 640 x 480; 2560 x 1920 is where the
  * M4 holds 60 fps). A full 5K screen would be four times that in frame buffers (~500 MB
- * with the multisampling) for a picture the Dreamcast drew at 640 x 480.
+ * with the multisampling) for a picture the Dreamcast drew at 640 x 480. `share`: how much of that
+ * a slow computer draws (pace.js).
  */
 export const MAX_PIXELS = 1920 * 1440;
-export function pixelRatio(w, h, dpr) {
-  return Math.min(dpr, 2, Math.sqrt(MAX_PIXELS / (w * h)));
+export function pixelRatio(w, h, dpr, share = 1) {
+  return Math.min(dpr, 2, Math.sqrt(MAX_PIXELS / (w * h))) * Math.sqrt(share);
 }
 
 /** The largest 4:3 picture inside w x h: { x, y, width, height } (black bars around it). */

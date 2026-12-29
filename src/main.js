@@ -11,6 +11,7 @@ import { DrawList } from './draw-list.js';
 import { DreamcastCar, STEP, WHEEL_RADIUS, CRAZY_BOX, carFiles, courseModeOf } from './dc-car.js';
 import { Input, padBits } from './input.js';
 import { CITIES } from './start.js';
+import { Pace } from './pace.js';
 import { loadGltf, releaseGltf, packBatched, makeUnlit, GameCamera, packView, pixelRatio } from './scene.js';
 import { batchStatic } from './static-batch.js';
 import { pullOverlays } from './overlays.js';
@@ -65,6 +66,11 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, context: con
 const taa = params.get('taa') === '1' ? createTAA(renderer) : null;   // the far edges' crawl (src/taa.js), opt-in ?taa=1: it shimmers the riders at speed; MSAA by default
 
 const drawList = new DrawList(renderer);
+let kept = null;
+try { kept = localStorage; } catch { /* a browser that has none for this page */ }
+const pace = new Pace(() => { drawList.isDepthFirst = true; }, () => resize(), kept);   // how often, and of how many pixels, on a slow computer
+const beginPace = () => pace.begin(`${innerWidth}x${innerHeight}x${devicePixelRatio}`);
+beginPace();
 const scene = new THREE.Scene();
 skipHidden(scene);   // the cars and people that wait for their turn cost nothing (src/still.js)
 const SKY = 0x7fb2e5;
@@ -79,13 +85,13 @@ packView(scene, camera, renderer);   // the texture pack's downloads: nearest th
 let car = null;
 
 function resize() {
-  renderer.setPixelRatio(pixelRatio(innerWidth, innerHeight, devicePixelRatio));   // at most MAX_PIXELS (scene.js)
+  renderer.setPixelRatio(pixelRatio(innerWidth, innerHeight, devicePixelRatio, pace.share));   // at most MAX_PIXELS (scene.js)
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   if (car) car.aspect = camera.aspect;   // the game culls its traffic and people for this width
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => { beginPace(); resize(); });
 resize();
 
 async function fetchJson(path) {
@@ -341,6 +347,7 @@ async function main() {
 
   function frame(now) {
     requestAnimationFrame(frame);
+    if (!pace.isDue(now)) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     acc += dt;
@@ -433,7 +440,7 @@ async function main() {
   // For tests and probes.
   window.__game = {
     car, scene, camera, gameCamera, renderer, cityName, wheelRadius: WHEEL_RADIUS, stops,
-    people, traffic, cabShadow, navArrow, marks, restart, audio, boxObjects, batched, taa, drawList,
+    people, traffic, cabShadow, navArrow, marks, restart, audio, boxObjects, batched, taa, drawList, pace,
   };
 }
 

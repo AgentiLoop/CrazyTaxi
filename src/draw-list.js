@@ -22,6 +22,9 @@ const _view = new Float32Array(16), _placed = new Float32Array(16);
 const opaqueOrder = (a, b) => a.group - b.group || a.order - b.order || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
 const seeThroughOrder = (a, b) => a.group - b.group || a.order - b.order || b.z - a.z || a.id - b.id;
 
+/** Whether it hides whatever is behind it, all over. */
+const isSolid = (m) => !m.alphaTest && !m.alphaToCoverage && m.depthTest && m.depthWrite && m.colorWrite && !m.stencilWrite;
+
 /** Whether a world matrix leaves everything where it is: the city's do. */
 const isStill = (e) => e[12] === 0 && e[14] === 0 && e[13] === 0 && e[0] === 1 && e[5] === 1 && e[10] === 1 && e[15] === 1;
 
@@ -40,6 +43,8 @@ export class DrawList {
     this.light = null;
     this.clear = null;              // the background as WebGL has it
     this.picture = 0;
+    this.isDepthFirst = false;      // what is solid is drawn twice, first without colors: then no pixel's color is calculated for nothing
+    this.isColorless = false;
     this.states = 0;
     this.isAhead = false;           // WebGL has numbers that three.js does not know of
     this.own = 0;                   // pictures drawn here, and by three.js: for tests and probes
@@ -186,6 +191,14 @@ export class DrawList {
     this.program = this.map = this.last = null;
     if (this.opaque.length > 1) this.opaque.sort(opaqueOrder);
     if (this.seeThrough.length > 1) this.seeThrough.sort(seeThroughOrder);
+    if (this.isDepthFirst) {
+      this.isColorless = true;
+      for (const item of this.opaque) if (isSolid(item.material)) this.drawItem(item, scene, camera, 0);
+      this.isColorless = false;
+      this.state = 0;
+      this.last = null;
+      buffers.color.setMask(true);
+    }
     for (const item of this.opaque) this.drawItem(item, scene, camera, 0);
     for (const item of this.seeThrough) {
       if (item.m.isTwice) { this.drawItem(item, scene, camera, 1); this.drawItem(item, scene, camera, 2); } else this.drawItem(item, scene, camera, 0);
@@ -231,6 +244,7 @@ export class DrawList {
       if (side) material.side = side === 1 ? THREE.BackSide : THREE.FrontSide;
       renderer.state.setMaterial(material, turned);
       material.side = own;
+      if (this.isColorless) renderer.state.buffers.color.setMask(false);
     }
 
     if (item.still) {
