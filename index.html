@@ -11,6 +11,7 @@
     canvas { position: fixed; display: block; }
     #status { position: fixed; inset: 0; display: grid; place-items: center; font-size: 20px; text-shadow: 0 1px 2px #000; }
     #help { position: fixed; right: 12px; bottom: 36px; padding: 6px 10px; background: rgba(0,0,0,.45); border-radius: 6px; z-index: 1; }
+    #help a { color: inherit; }
   </style>
 </head>
 <body>
@@ -18,7 +19,7 @@
   <canvas id="view"></canvas>
   <div id="status">Loading...</div>
   <div id="hud" hidden></div>
-  <div id="help">title: Enter / Q start · menu: arrows · Z / Enter choose (A) · X / Esc back (B) · driver: ←→ pick, Z / Enter decide, Y Spidey (in Axel's cab)<br>↑ gas · ↓ brake · ←→ steer · X drive · Z reverse · R restart · Y Spidey in / out · I (pad X) hide / show this and the info line · ?city=arcade or ?city=original skips the title and the menu<br>stop inside a customer's circle to pick them up; stop at the landmark to drop them off</div>
+  <div id="help">title: Enter / Q start · menu: arrows · Z / Enter choose (A) · X / Esc back (B) · driver: ←→ pick, Z / Enter decide, Y Spidey (in Axel's cab)<br>↑ gas · ↓ brake · ←→ steer · X drive · Z reverse · R restart · Y Spidey in / out · I (pad X) hide / show this and the info line · ?city=arcade or ?city=original skips the title and the menu<br>stop inside a customer's circle to pick them up; stop at the landmark to drop them off<br>made with <a href="https://github.com/consolesplayingconsoles/crazy-taxi-decomp" target="_blank" rel="noopener">crazy-taxi-decomp</a> by <a href="https://github.com/fmontserrat" target="_blank" rel="noopener">Francesc Montserrat</a> and his <a href="https://github.com/consolesplayingconsoles/dc-decomp-kickoff" target="_blank" rel="noopener">dc-decomp-kickoff</a><br>all credit for the game goes to the team that made it · its trademarks belong to their owners · not affiliated with or endorsed by them</div>
   <script type="module" src="/src/boot.js"></script>
 </body>
 </html>

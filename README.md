@@ -185,4 +185,13 @@ by Francesc Montserrat ([@fmontserrat](https://github.com/fmontserrat)), a compl
 decompilation of the Dreamcast game. This project depends on it: the collision
 lookups are ported from it, the recorded frames are checked against its SH-4
 simulator, and the extraction tools were built and verified against its tools,
-tables and documentation. Thank you.
+tables and documentation. It was made with his
+[dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff). Thank you.
+
+His terms for the decomp:
+
+> Credit, never profit. If you use this decomp, please say where it came from and link to this repository and to [dc-decomp-kickoff](https://github.com/consolesplayingconsoles/dc-decomp-kickoff), whose tools it was made with, and don't make money from it or from anything built on it.
+
+"This repository" there is crazy-taxi-decomp. For the game itself:
+
+> All credit for the game goes to the team that made it. Crazy Taxi and its publisher's trademarks belong to their owners, and this project is not affiliated with or endorsed by them.
